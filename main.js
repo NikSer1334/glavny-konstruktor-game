@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES } from './news.js';
 import { initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
@@ -32,7 +32,7 @@ function saveName() {
   if (!v) { document.getElementById('nm').focus(); return; }
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
 }
-Object.assign(window, { setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -103,15 +103,19 @@ function techSection() {
   return h;
 }
 
-function contractCard(c) {
-  const need = contractNeed(S, c), full = activeContracts(S).filter(x => x.kind === c.kind).length >= LIMIT[c.kind];
-  const title = c.kind === 'mod' ? 'Модернизация борта' : c.kind === 'sell' ? 'Поставка самолётов' : c.kind === 'aft' ? 'Сервис и запчасти' : 'Поставка узлов вам';
+function contractText(c) {
   let body;
   if (c.kind === 'mod') body = 'Узлов при старте: ' + c.q + ', оплата по готовности ' + c.pay + ' млрд. ' + (c.taken ? 'Работы около ' + Math.ceil(c.work / 6) + ' ч, до срока ' + Math.ceil(c.dl / 6) + ' ч.' : 'Работы от ' + Math.ceil(c.work / 6) + ' ч, за срыв штраф ' + c.pen + ' млрд.');
   else if (c.kind === 'sell') body = 'Поставить ' + c.n + ' самолёт(а): ' + c.per + ' млрд за каждый, аванс ' + c.adv + ' млрд. ' + (c.taken ? 'Осталось поставить ' + c.left + ', срок около ' + Math.ceil(c.dl / 6) + ' ч.' : 'Срок около ' + Math.round(c.dl / 6) + ' ч, за срыв штраф ' + c.pen + ' млрд.');
   else if (c.kind === 'aft') body = 'Раз в 6 часов отдаёте ' + c.q + ' узлов и получаете ' + c.pay + ' млрд. ' + (c.taken ? 'Осталось поставок: ' + c.left + (c.miss ? ', пропусков ' + c.miss + ' из 3' : '') + '.' : c.left + ' поставок. Три пропуска расторгают договор, штраф ' + c.pen + ' млрд.');
   else body = 'Раз в 6 часов привозят ' + c.q + ' узлов за ' + c.c + ' млрд. ' + (c.taken ? 'Осталось поставок: ' + c.left + (c.miss ? ', сорвано ' + c.miss : '') + '.' : c.left + ' поставок. Поставщик может сорвать отгрузку, особенно под ограничениями.');
-  return '<div class="card"><div class="t"><b>' + title + ': ' + c.cust + '</b>' + (c.taken ? '<span class="tag">в работе</span>' : '<span class="weak">ещё ' + Math.ceil(c.ttl / 6) + ' ч</span>') + '</div><div class="weak">' + body + '</div>'
+  return body;
+}
+function contractCard(c) {
+  const need = contractNeed(S, c), full = activeContracts(S).filter(x => x.kind === c.kind).length >= LIMIT[c.kind];
+  const title = c.kind === 'mod' ? 'Модернизация борта' : c.kind === 'sell' ? 'Поставка самолётов' : c.kind === 'aft' ? 'Сервис и запчасти' : 'Поставка узлов вам';
+  const body = contractText(c);
+  return '<div class="card"><div class="t"><b>' + title + ': ' + c.cust + '</b>' + (c.taken ? '<span class="tag">в работе</span>' : '<span class="weak">ещё ' + Math.ceil(c.ttl / 6) + ' ч</span>') + '</div><div class="weak">' + body + '</div><button class="nw" onclick="openContract(\'' + c.id + '\')">Подробнее' + (c.taken ? ' и отказ' : '') + '</button>'
     + (c.taken ? '' : '<button class="ac alt" style="margin-top:6px" onclick="doTake(\'' + c.id + '\')"' + (busy || S.dead || S.ap < 1 || full || need ? ' disabled' : '') + '><b>Принять</b><span>' + (need || (full ? 'Лимит по этому виду выбран.' : 'Стоит единицу внимания.')) + '</span></button>') + '</div>';
 }
 const KINDS = [['buy', 'Комплектующие на завод'], ['sell', 'Поставка техники'], ['mod', 'Модернизация'], ['aft', 'Послепродажное обслуживание']];
@@ -151,14 +155,33 @@ function slotSection() {
     + '<button class="lever" onclick="doSpin()"' + (busy || S.dead || S.spins < 1 ? ' disabled' : '') + '>Дёргать: лётные испытания! −' + Math.round(3 * ep(month(S)).cost) + ' млрд</button>'
     + '<div class="sub2">Накоплено прокрутов: <b>' + S.spins + '</b> из ' + SPIN_MAX + '. ' + (S.spins >= SPIN_MAX ? 'Запас полон, новые сгорают.' : 'Следующий через ' + Math.floor(mins / 60) + ' ч ' + mins % 60 + ' мин.') + '</div></div>'
     + '<div class="card"><div class="t"><b>Испытательный борт №' + b.no + '</b><span class="weak">' + S.proj.n + '</span></div><div class="weak">Полётов: ' + b.flights + '. Ресурс борта: ' + b.hull + '%</div><div class="bar"><i style="width:' + b.hull + '%"></i></div></div>'
-    + '<h2>Испытательные полёты</h2><div class="weak">1 внимание за полёт. Никто не гарантирует, что самолёт не сядет в поле.</div>'
-    + FLIGHTS.map((f, i) => '<button class="ac alt fl" onclick="doFlight(' + i + ')"' + (busy || S.dead || S.ap < 1 || S.money < flightCost(S, i) || S.parts < f.parts ? ' disabled' : '') + '><b>' + f.n + ': проект +' + f.p + '%</b><span>−' + flightCost(S, i) + ' млрд' + (f.parts ? ', узлы −' + f.parts : '') + '. Риск сесть в поле: ' + Math.round(fieldRisk(S, i) * 100) + '%</span></button>').join('')
+    + '<button class="ac alt fl" onclick="openBoard()"><b>Открыть борт: полёты и сведения</b><span>Никто не гарантирует, что самолёт не сядет в поле.</span></button>'
     + '<h2>Полётный лист</h2>' + (b.log.length ? b.log.map(l => '<div class="card row"><span>Борт №' + l[0] + ', полёт ' + l[1] + '</span><b>' + l[2] + '</b></div>').join('') : '<div class="weak">Борт ещё не летал.</div>');
 }
 function doFlight(i) {
   advance(S, Date.now()); const r = testFlight(S, i); if (!r) return render();
-  touch(S, Date.now()); save(); buzz(r === 'field' ? 'heavy' : 'light'); render();
+  touch(S, Date.now()); save(); buzz(r === 'field' ? 'heavy' : 'light'); render(); openBoard();
   if (r === 'field') { modal('<h3>🌾 Посадка в поле</h3><p>' + esc(S.log.find(l => l.includes('поле')) || '') + '</p><button class="ac" onclick="closeModal()"><b>Вытаскивать трактором</b></button>'); }
+}
+const ABOUT = {
+  buy: ['Поставщик раз в 6 часов привозит узлы на ваш завод по твёрдой цене.', 'Может сорвать отгрузку, особенно под ограничениями: тогда пропадает половина платежа.'],
+  sell: ['Заказчик ждёт готовые самолёты. Аванс платят сразу, остальное за каждый сданный борт. Борта уходят по очереди.', 'Не успели к сроку: штраф и инстанции −6.'],
+  mod: ['Заказчик пригоняет свой борт на доработку. Узлы списываются при подписании, деньги после работ. Мало людей: работа идёт дольше.', 'Не успели к сроку: штраф и инстанции −6.'],
+  aft: ['Вы обслуживаете уже летающие машины: раз в 6 часов отдаёте узлы и получаете деньги.', 'Три пропуска подряд или вразнобой расторгают договор со штрафом.']
+};
+function openContract(id, sure) {
+  const c = S.contracts.find(x => x.id === id); if (!c) return closeModal();
+  const a = ABOUT[c.kind], q = "'" + id + "'";
+  modal('<h3>' + KINDS.find(k => k[0] === c.kind)[1] + '</h3><p><b>' + c.cust + '</b></p><p>' + a[0] + '</p><p>' + contractText(c) + '</p><p>' + a[1] + '</p>'
+    + (c.taken ? '<p>Отказ: штраф ' + cancelFine(c) + ' млрд и инстанции −4.' + (c.kind === 'mod' ? ' Узлы не вернут.' : '') + '</p><button class="ac warn" onclick="' + (sure ? 'doCancel(' + q + ')"><b>Да, расторгнуть</b>' : 'openContract(' + q + ',true)"><b>Отказаться со штрафом</b>') + '</button>' : '')
+    + '<button class="nw" onclick="closeModal()">Закрыть</button>');
+}
+function doCancel(id) { advance(S, Date.now()); cancelContract(S, id); touch(S, Date.now()); save(); closeModal(); render(); }
+function openBoard() {
+  const b = slot(S), mine = b.log.filter(l => l[0] === b.no);
+  modal('<h3>Испытательный борт №' + b.no + '</h3><p>' + S.proj.n + ', ' + S.proj.kb + '. Готовность проекта ' + Math.floor(S.proj.p) + '%.</p><p>Полётов: ' + b.flights + '. Ресурс: <b>' + b.hull + '%</b>. Чем меньше ресурс, тем выше риск. При нуле борт списывают.</p><p class="weak">1 внимание за полёт (сейчас ' + Math.floor(S.ap) + ').</p>'
+    + FLIGHTS.map((f, i) => '<button class="ac alt fl" onclick="doFlight(' + i + ')"' + (S.dead || S.ap < 1 || S.money < flightCost(S, i) || S.parts < f.parts ? ' disabled' : '') + '><b>' + f.n + ': проект +' + f.p + '%</b><span>−' + flightCost(S, i) + ' млрд' + (f.parts ? ', узлы −' + f.parts : '') + '. Риск сесть в поле: ' + Math.round(fieldRisk(S, i) * 100) + '%</span></button>').join('')
+    + '<p>' + (mine.length ? mine.map(l => 'Полёт ' + l[1] + ': ' + l[2]).join('<br>') : 'Этот борт ещё не летал.') + '</p><button class="nw" onclick="closeModal()">Закрыть</button>');
 }
 function doSpin() {
   if (busy) return; advance(S, Date.now()); if (!spin(S)) return render();

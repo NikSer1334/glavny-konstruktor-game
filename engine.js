@@ -210,6 +210,13 @@ export function takeContract(S, id) {
   else say(S, 'Контракт: «' + c.cust + '», ' + (c.kind === 'aft' ? 'сервис и запчасти' : 'поставка узлов вам') + ', ' + c.left + ' поставок раз в 6 часов.');
   return true;
 }
+export const cancelFine = c => c.kind === 'buy' ? 2 * c.c : c.pen;
+export function cancelContract(S, id) {
+  const c = S.contracts.find(x => x.id === id); if (!c || !c.taken || S.dead) return false;
+  S.money -= cancelFine(c); S.favor -= 4; S.contracts = S.contracts.filter(x => x !== c); clampAll(S);
+  if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
+  say(S, 'Расторгли контракт с «' + c.cust + '». Штраф −' + cancelFine(c) + ' млрд, инстанции −4.'); return true;
+}
 function contractsTick(S, e) {
   const gone = [];
   for (const c of S.contracts) {
