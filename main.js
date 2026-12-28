@@ -1,4 +1,5 @@
 import { newEnterprise, advance, touch, act, choose, udo, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { NEWS, RULES } from './news.js';
 import { initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
 const KEY = 'gk_tama_v1';
@@ -31,7 +32,7 @@ function saveName() {
   if (!v) { document.getElementById('nm').focus(); return; }
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
 }
-Object.assign(window, { doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -192,6 +193,16 @@ function paramSection() {
       + '<div class="weak">С прошлой отметки: ' + (diff > 0 ? '+' : '') + (i === 5 ? diff.toFixed(1) : diff) + '</div></details>';
   }).join('');
 }
+let page = 'news';
+const unread = () => NEWS.length && (me.read || 0) < NEWS[0].id;
+function setPage(p) { page = p; render(); }
+function paperSection() {
+  if (unread()) { me.read = NEWS[0].id; save(); }
+  const sw = (p, n) => '<button class="' + (page === p ? 'on' : '') + '" onclick="setPage(\'' + p + '\')">' + n + '</button>';
+  return '<div class="sw">' + sw('news', 'Газета') + sw('rules', 'Правила') + '</div>' + (page === 'news'
+    ? '<div class="paper"><h2>Заводской гудок</h2>' + NEWS.map(n => '<article><small>' + n.date + '</small><h3>' + n.title + '</h3><p>' + n.text + '</p></article>').join('') + '</div>'
+    : RULES.map(r => '<div class="card"><b>' + r[0] + '</b><div class="weak">' + r[1] + '</div></div>').join(''));
+}
 function profileSection() {
   const row = (k, v) => '<div class="card row"><span class="weak">' + k + '</span><b>' + v + '</b></div>';
   const next = RANKS.find(r => careerBuilt() < r[0]);
@@ -200,10 +211,10 @@ function profileSection() {
     + row('Поколений техники', S.tech.reduce((a, b) => a + b, 0)) + row('Крахов', rec.runs) + row('Лучший срок', rec.bestDays.toFixed(1) + ' сут') + row('Сроков под стражей', me.terms)
     + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
 }
-const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Сводка']];
+const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Сводка'], ['news', '📰', 'Газета']];
 let tab = 'home';
 function go(t) { tab = t; render(); window.scrollTo(0, 0); }
-const navBar = () => '<nav>' + TABS.map(t => '<button class="' + (tab === t[0] ? 'on' : '') + '" onclick="go(\'' + t[0] + '\')"><span>' + t[1] + '</span>' + t[2] + (t[0] === 'home' && (S.ev || S.jail) ? '<em>!</em>' : '') + '</button>').join('') + '</nav>';
+const navBar = () => '<nav>' + TABS.map(t => '<button class="' + (tab === t[0] ? 'on' : '') + '" onclick="go(\'' + t[0] + '\')"><span>' + t[1] + '</span>' + t[2] + ((t[0] === 'home' && (S.ev || S.jail)) || (t[0] === 'news' && unread()) ? '<em>!</em>' : '') + '</button>').join('') + '</nav>';
 function render() {
   const now = Date.now(), o = odds(S), e = ep(month(S)), locked = busy || S.dead || S.ap < 1;
   let h = planCard();
@@ -222,7 +233,7 @@ function render() {
   h += '<div class="ap"><b>Внимание</b>' + Array.from({ length: AP_MAX }, (_, i) => '<span class="d' + (i < Math.floor(S.ap) ? ' on' : '') + '"></span>').join('') + '<span class="weak">' + (S.ap < AP_MAX ? 'следующее через <span id="apt">…</span>' : 'полное') + '</span></div>';
   h += '<div class="acts">' + ACT_ORDER.filter(k => k !== 'test').map(k => { const a = ACT[k], cost = Math.round(a.c * e.cost); return '<button class="ac" onclick="doAct(\'' + k + '\')"' + (locked || (k === 'gig' && S.jail) ? ' disabled' : '') + '><b>' + a.t + '</b><span>' + (cost ? '−' + cost + ' млрд. ' : '') + a.d + '</span></button>'; }).join('') + '</div>';
   h += '<div class="weak" style="margin-top:6px">Шансы любого действия: повезло ' + pr(o.g) + '%, плохо ' + pr(o.b) + '%, абсурд ' + pr(o.a) + '%. Температура рандома ' + e.t.toFixed(1) + '.</div>';
-  if (tab !== 'home') h = tab === 'slot' ? slotSection() : tab === 'log' ? paramSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? profileSection() : '';
+  if (tab !== 'home') h = tab === 'news' ? paperSection() : tab === 'slot' ? slotSection() : tab === 'log' ? paramSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? profileSection() : '';
   if (tab === 'log') h += '<h2>Журнал</h2><ul class="log">' + S.log.map(l => '<li>' + l + '</li>').join('') + '</ul>';
   h += '<details><summary>Как это работает</summary><p>Предприятие живёт само: один игровой месяц равен реальному часу. Деньги, люди, узлы и доверие инстанций убывают всё время, а со временем убывают быстрее. Внимание копится по единице в полчаса, до пяти. Каждое действие чинит одно и ломает другое. Когда вас нет, решения принимаются без вас и обычно хуже. Раздел «Эволюция техники» даёт постоянные плюсы, но требует содержания, а в новых поколениях прячется зависимость от импорта, которая ударит при ограничениях. Если не развиваться, техника отстанет от эпохи. «Контракты» заменяют внимание обязательствами: они работают без вас, но штрафуют за срыв. Побеждать нечем: вопрос в том, как долго продержитесь.</p></details>';
   if (S.report && !S.dead) {

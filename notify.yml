@@ -1,0 +1,35 @@
+name: Уведомление в Telegram
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: Текст объявления
+        required: true
+  schedule:
+    - cron: '0 9 1 1 *'   # 1 января, 09:00 UTC (12:00 МСК)
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Отправить сообщение
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          TEXT: ${{ inputs.text }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "schedule" ]; then
+            [ "$(date -u +%Y)" = "2027" ] || exit 0
+            TEXT="📰 Заводской гудок: «Главный конструктор» выходит в глобальное бета-тестирование! Открывайте бота и принимайте КБ."
+          fi
+          ME=$(curl -sS --fail "https://api.telegram.org/bot${BOT_TOKEN}/getMe")
+          LINK="https://t.me/$(echo "$ME" | jq -r .result.username)"
+          # Если в BotFather включён Main Mini App, ссылка открывает игру сразу
+          if [ "$(echo "$ME" | jq -r .result.has_main_web_app)" = "true" ]; then LINK="${LINK}?startapp"; fi
+          BUTTON=$(jq -nc --arg u "$LINK" '{inline_keyboard:[[{text:"✈️ Играть",url:$u}]]}')
+          curl -sS --fail-with-body "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=${TEXT}" \
+            --data-urlencode "reply_markup=${BUTTON}"
