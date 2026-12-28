@@ -38,6 +38,34 @@ const POOLS = [
 ];
 const pickProject = S => { const y = 1991 + Math.floor(month(S) / 12), pool = POOLS[y < 2006 ? 0 : y < 2014 ? 1 : 2]; return { ...pool[rnd(S, 4)], p: 0 }; };
 
+// ---------- Температура, стартовый запас, план выживания ----------
+export const APP_GATE = 25, BUF_TICKS = 12;
+export const buffered = S => S.t < BUF_TICKS && month(S) < 2;
+export function temp(S) {
+  const mo = month(S), y = 1991 + Math.floor(mo / 12);
+  const base = y < 1995 ? 1.3 : y < 2000 ? .9 : y < 2008 ? .8 : y < 2014 ? .9 : y < 2022 ? 1.1 : 1.4;
+  const wave = (((Math.imul((S.born / 1000 | 0) + mo * 7919, 2654435761) >>> 0) % 61) - 30) / 100;
+  return Math.round((base + wave) * 10) / 10;
+}
+export const tempName = t => t < .9 ? 'спокойно' : t < 1.25 ? 'штормит' : 'распад';
+// Награды со временем мельчают, но не ниже 40%.
+export function gain(S, n) { S.sv = (S.sv || 0) + n * Math.max(.4, 1 - S.t / 2016); }
+export function score(S) {
+  const y = 1991 + Math.floor(month(S) / 12), plan = y < 1993 ? 100 : y < 1999 ? 250 : y < 2008 ? 400 : 600;
+  const sv = Math.min(100, Math.round((S.sv || 0) / plan * 100));
+  const health = (Math.min(100, Math.max(0, S.money)) + S.people + S.parts + S.favor) / 4;
+  const ratio = S.built / (S.built + (S.lost || 0) + 1) * 100;
+  const culture = S.checks ? S.good / S.checks * 100 : 50;
+  const eff = Math.round(health * .3 + ratio * .3 + culture * .2 + (100 - S.imp) * .2);
+  return { sv, eff, progress: Math.round((sv + eff) / 2) };
+}
+export function poverty(S) {
+  if (S.dead || S.ap < 1 || S.app <= 0) return false;
+  S.ap -= 1; S.app = Math.max(0, S.app - 10); S.favor = Math.max(0, S.favor - 6);
+  say(S, 'Показали бедность: ведро под течью, инженер в ватнике. Аппетит −10, инстанции −6.'); return true;
+}
+const RED = ['Критический перевес', 'Помпаж двигателя', 'Двойной отказ резерва'];
+
 export const FAILS = [['Отказ радиовысотомера',1],['Помпаж двигателя',2],['Программный сбой',1],['Отказ СДУ',3],['Отказ насоса',1],['Разгерметизация',3],['Отказ генератора',2],['Ложный пожар двигателя',1],['Критический перевес',2],['Двойной отказ резерва',3]];
 // Ориентировочные вилки по мотивам УК РФ (месяцы = реальные часы). thr: УДО после 1/thr срока. Перед релизом сверить с актуальной редакцией.
 export const ARTS = [
@@ -188,17 +216,24 @@ export const ACT = {
 };
 function flight(S) {
   const f = [0, 0, 0].map(() => FAILS[rnd(S, FAILS.length)]); S.reels = f.map(x => x[0]);
+  const T = temp(S), risk = Math.min(.5, (.07 + .05 * mods(S).obs + S.imp / 500) * T);
+  if (nxt(S) < risk) {
+    const red = RED[rnd(S, 3)], soft = buffered(S) ? 3 : 1; S.reels = [red, red, red];
+    S.proj.p -= 8 / soft; S.money -= 12 / soft; S.parts -= 6 / soft; gain(S, 5);
+    say(S, '[' + T + '] КРАСНЫЙ ОТКАЗ: ' + red + '.' + (soft > 1 ? ' Лётчики ещё не облетали, а приказ уже есть: так бывает в январе.' : '')); return;
+  }
   const sev = f.reduce((a, x) => a + x[1], 0) + (ep(month(S)).t > 1.2 ? 1 : 0), n = S.proj.n + ': ';
-  if (sev <= 4) { S.proj.p += 6; say(S, '[повезло] ' + n + 'испытания прошли чисто. +6%.'); }
+  if (sev <= 4) { S.proj.p += 6; say(S, '[повезло] ' + n + 'испытания прошли чисто. +6%.'); return; }
   else if (sev <= 6) { S.proj.p += 2; S.money -= 3; say(S, '[нормально] ' + n + 'замечания комиссии. +2%, −3 млрд.'); }
-  else { S.proj.p -= 4; S.money -= 10; say(S, '[плохо] ' + n + 'тяжёлый отказ. −4%, −10 млрд.'); if (rnd(S, 4) === 0) { S.proj.p -= 12; S.money -= 25; say(S, '[абсурд] Посадка в поле. Опытный образец потерян: −12%, −25 млрд.'); } }
+  else { S.proj.p -= 4; S.money -= 10; say(S, '[плохо] ' + n + 'тяжёлый отказ. −4%, −10 млрд.'); if (rnd(S, 4) === 0) { S.lost = (S.lost || 0) + 1; gain(S, 1); S.proj.p -= 12; S.money -= 25; say(S, '[абсурд] Посадка в поле. Опытный образец потерян: −12%, −25 млрд.'); } }
 }
 export function act(S, k) {
   const a = ACT[k]; if (!a || S.dead || S.ap < 1) return false;
   if (k === 'gig' && S.jail) { say(S, 'Из-под стражи халтуру не возьмёшь.'); return false; }
   S.ap -= 1; S.money -= Math.round(a.c * ep(month(S)).cost);
   if (k === 'test') flight(S); else { const f = fate(S); say(S, '[' + KIND[f] + '] ' + a.fx[f](S)); }
-  clampAll(S); return true;
+  if (k === 'test') S.app += 1;
+  clampAll(S); if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); } return true;
 }
 
 // ---------- События, на которые надо отреагировать ----------
@@ -240,7 +275,9 @@ function openEvent(S, id) { S.ev = { id, ttl: EV_TICKS, f: {} }; say(S, 'Зов�
 export function choose(S, i) {
   if (!S.ev || S.dead) return false; const d = EVDEF[S.ev.id], c = d.ch[i];
   if (!c || !c.need(S)) return false;
-  const done = c.run(S); if (done !== false) S.ev = null; else S.ev.ttl += 2;
+  const isCheck = S.ev.id === 'check', scape = /коз/i.test(c.l);
+  const done = c.run(S); if (done !== false && isCheck) { S.checks = (S.checks || 0) + 1; S.good = (S.good || 0) + (scape ? 1 : 0); gain(S, 10); }
+  if (done !== false) S.ev = null; else S.ev.ttl += 2;
   clampAll(S); return true;
 }
 function expire(S) {
@@ -271,14 +308,16 @@ export function drift(S) {   // ожидаемое изменение за ти�
 function tick(S, away) {
   const mo = month(S), h = hardOf(mo), k = 1, d = drift(S), e = ep(mo);
   S.t++;
+  const app0 = S.app, T = temp(S);
+  if (S.t % 6 === 0) gain(S, 2);
   if (S.t % AP_TICKS === 0) S.ap = Math.min(AP_MAX, S.ap + (S.jail ? .5 : 1));
   // производство: упирается в самое слабое звено
   const m = mods(S);
   S.proj.p += 100 / S.proj.T * Q(S) * m.speed;
   if (S.proj.p >= 100) {
     const c = S.contracts.find(x => x.taken && x.kind === 'sell' && x.left > 0), inc = c ? c.per : Math.round(S.proj.price * e.inc * m.price);
-    S.money += inc; S.built++; S.favor += 4; say(S, 'Сдан самолёт «' + S.proj.n + '»' + (c ? ' по контракту «' + c.cust + '»' : '') + '. +' + inc + ' млрд, инстанции +4.');
-    if (c && --c.left <= 0) { S.favor += 6; S.contracts = S.contracts.filter(x => x !== c); say(S, 'Контракт «' + c.cust + '» выполнен: поставлено ' + c.n + '. Инстанции +6.'); }
+    S.money += inc; S.built++; gain(S, 15); S.app += 3; S.favor += 4; say(S, 'Сдан самолёт «' + S.proj.n + '»' + (c ? ' по контракту «' + c.cust + '»' : '') + '. +' + inc + ' млрд, инстанции +4.');
+    if (c && --c.left <= 0) { gain(S, 20); S.favor += 6; S.contracts = S.contracts.filter(x => x !== c); say(S, 'Контракт «' + c.cust + '» выполнен: поставлено ' + c.n + '. Инстанции +6.'); }
     S.proj = pickProject(S);
   }
   if (S.research) { S.research.left -= clamp(S.people / 100, .3, 1) * (S.money > 0 ? 1 : .3); if (S.research.left <= 0) finishResearch(S); }
@@ -292,9 +331,11 @@ function tick(S, away) {
   const slow = Q(S) < .35, pc = Math.min(.6, (.0012 + S.app / 60000 + (slow ? .004 : 0)) * h);
   const rCheck = nxt(S), rEv = nxt(S), rPas = nxt(S);
   if (S.ev) { S.ev.ttl--; if (S.ev.ttl <= 0) expire(S); }
-  else if (!S.jail) { if (S.force || rCheck < pc) { S.force = false; openEvent(S, 'check'); } else if (rEv < .09) openEvent(S, EV_POOL[rnd(S, EV_POOL.length)]); }
-  if (rPas < .06) { const ev = PASSIVE[epI(month(S))][rnd(S, 3)]; say(S, ev[0]); ev[1](S); }
+  else if (!S.jail) { if (mo >= 12 && (S.force || (S.app >= APP_GATE && rCheck < pc * (2 - Math.min(1.5, T))))) { S.force = false; openEvent(S, 'check'); } else if (rEv < .07 * T) openEvent(S, EV_POOL[rnd(S, EV_POOL.length)]); }
+  if (rPas < .05 * T) { const ev = PASSIVE[epI(month(S))][rnd(S, 3)]; say(S, ev[0]); ev[1](S); }
   clampAll(S);
+  if (mo < 12) S.app = app0;
+  if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
   if (S.money < -80) die(S, 'bankrupt', 'Банкротство: долги больше, чем может вынести предприятие.');
   else if (S.people <= 0) die(S, 'empty', 'КБ опустело: некому работать.');
   else { S.zeroFavor = S.favor <= 0 ? (S.zeroFavor | 0) + 1 : 0; if (S.zeroFavor >= 72) die(S, 'closed', 'Предприятие закрыто решением инстанций: доверия не осталось.'); }
@@ -321,7 +362,7 @@ export function newEnterprise(seed, now) {
     tech: [0, 0, 0, 0], imp: 0, research: null, contracts: [], obs: 0,
     ev: null, jail: null, dead: null, force: false, zeroFavor: 0, report: null, reels: ['—', '—', '—'], log: [] };
   S.proj = pickProject(S);
-  S.contracts.push(genContract(S), genContract(S));
+  S.contracts.push(genContract(S));
   S.log.push('Январь 1991. Союза нет, заказов нет, а предприятие живое и просит заботы. Всего всегда будет не хватать.');
   return S;
 }
