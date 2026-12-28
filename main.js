@@ -5,9 +5,48 @@ const KEY = 'gk_tama_v1';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pr = x => Math.round(x * 100);
 let S, rec = { runs: 0, bestDays: 0, bestBuilt: 0 }, busy = false;
+let me = { name: '', since: 0, total: 0, terms: 0 };
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
-const save = () => writeSave(KEY, JSON.stringify({ v: VERSION, S, rec }));
+const save = () => (countTerm(), writeSave(KEY, JSON.stringify({ v: VERSION, S, rec, me })));
 const fmtAge = h => Math.floor(h / 24) + ' сут ' + Math.floor(h % 24) + ' ч';
+
+// ---------- Конструктор: имя и профиль ----------
+const RANKS = [[0, 'Инженер-конструктор'], [1, 'Ведущий конструктор'], [3, 'Зам. главного конструктора'], [8, 'Главный конструктор'], [20, 'Генеральный конструктор']];
+const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const careerBuilt = () => me.total + (S.recorded ? 0 : S.built);
+const rank = () => RANKS.filter(r => careerBuilt() >= r[0]).pop()[1];
+function countTerm() { if (S.jail && !S.jail.counted) { S.jail.counted = true; me.terms++; } }
+const badge = () => '<button class="who" onclick="openProfile()"><b>' + esc(me.name || 'Без имени') + '</b><span>' + rank() + ' · профиль ›</span></button>';
+// Окна лежат вне #app, чтобы перерисовка игры не стирала набранный текст.
+function modal(html) {
+  closeModal();
+  const d = document.createElement('div'); d.className = 'ov'; d.id = 'modal';
+  d.innerHTML = '<div class="md">' + html + '</div>'; document.body.appendChild(d);
+}
+function closeModal() { const d = document.getElementById('modal'); if (d) d.remove(); }
+function askName() {
+  modal('<h3>Как зовут конструктора?</h3><input id="nm" maxlength="24" placeholder="Имя и фамилия" autocomplete="off" value="' + esc(me.name) + '"><button class="ac" onclick="saveName()"><b>Принять должность</b></button>');
+}
+function saveName() {
+  const v = document.getElementById('nm').value.trim().slice(0, 24);
+  if (!v) { document.getElementById('nm').focus(); return; }
+  me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
+}
+function openProfile() {
+  const row = (k, v) => '<li>' + k + ': <b>' + v + '</b></li>';
+  const next = RANKS.find(r => careerBuilt() < r[0]);
+  modal('<h3>' + esc(me.name) + '</h3><p>' + rank() + (next ? '. До звания «' + next[1] + '» самолётов: ' + (next[0] - careerBuilt()) : '') + '</p><ul>'
+    + row('В профессии с', new Date(me.since).toLocaleDateString('ru-RU'))
+    + row('Сдано самолётов за карьеру', careerBuilt())
+    + row('Сейчас строится', esc(S.proj.n))
+    + row('Возраст предприятия', fmtAge(S.t / 6))
+    + row('Освоено поколений техники', S.tech.reduce((a, b) => a + b, 0))
+    + row('Закрытых предприятий с крахом', rec.runs)
+    + row('Лучший срок', rec.bestDays.toFixed(1) + ' сут')
+    + row('Сроков под стражей', me.terms)
+    + '</ul><button class="ac" onclick="closeModal()"><b>Закрыть</b></button><button class="nw" onclick="askName()">Изменить имя</button>');
+}
+Object.assign(window, { openProfile, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -22,7 +61,7 @@ const doBribeOut = () => { if (!busy && jailBribe(S)) { save(); render(); } };
 const doResearch = b => { if (!busy && startResearch(S, b)) { buzz(); save(); render(); } };
 const doTake = id => { if (!busy && takeContract(S, id)) { buzz(); save(); render(); } };
 const closeReport = () => { S.report = null; save(); render(); };
-function restart() { if (!S.dead && !confirm('Предприятие живое. Закрыть его и начать новое?')) return; S = newEnterprise(newSeed(), Date.now()); save(); render(); }
+function restart() { if (!S.dead && !confirm('Предприятие живое. Закрыть его и начать новое?')) return; if (!S.recorded) me.total += S.built; S = newEnterprise(newSeed(), Date.now()); save(); render(); }
 Object.assign(window, { doAct, doChoose, doUdo, doBribeOut, doResearch, doTake, closeReport, restart });
 
 // ---------- Картинка предприятия ----------
@@ -83,7 +122,7 @@ function statusBar() {
 }
 function render() {
   const now = Date.now(), o = odds(S), e = ep(month(S)), locked = busy || S.dead || S.ap < 1;
-  let h = statusBar() + '<h1>Предприятие</h1><div class="sub">Тамагочи в реальном времени. Всего всегда не хватает.</div>';
+  let h = statusBar() + '<h1>Предприятие</h1><div class="sub">Тамагочи в реальном времени. Всего всегда не хватает.</div>' + badge();
   h += '<div class="card"><div class="t"><span class="mood">' + mood(S) + '</span><span class="weak">' + S.proj.n + ', ' + S.proj.kb + ': ' + Math.floor(S.proj.p) + '%</span></div>' + factory(S) + '<div class="bar"><i style="width:' + S.proj.p + '%"></i></div></div>';
   if (S.ev) {
     const d = EVDEF[S.ev.id];
@@ -117,7 +156,7 @@ function timers(now) {
   if (a) a.textContent = mmss((AP_TICKS - (S.t % AP_TICKS) - 1) * TICK_MS + left);
   if (v && S.ev) v.textContent = mmss((S.ev.ttl - 1) * TICK_MS + left);
 }
-function noteDeath() { if (S.dead && !S.recorded) { S.recorded = true; const d = S.t / 144; rec.runs++; rec.bestDays = Math.max(rec.bestDays, d); rec.bestBuilt = Math.max(rec.bestBuilt, S.built); save(); render(); } }
+function noteDeath() { if (S.dead && !S.recorded) { S.recorded = true; me.total += S.built; const d = S.t / 144; rec.runs++; rec.bestDays = Math.max(rec.bestDays, d); rec.bestBuilt = Math.max(rec.bestBuilt, S.built); save(); render(); } }
 
 // Сначала догоняем время (по прежнему «присутствию»), и только потом отмечаем, что игрок рядом.
 function loop() {
@@ -128,8 +167,9 @@ function loop() {
 
 await initPlatform();
 const raw = await loadSave(KEY);
-try { const o = JSON.parse(raw); if (o && o.v === VERSION && o.S) { S = o.S; rec = o.rec || rec; } } catch (e) {}
+try { const o = JSON.parse(raw); if (o && o.v === VERSION && o.S) { S = o.S; rec = o.rec || rec; me = Object.assign(me, o.me); } } catch (e) {}
 if (!S) S = newEnterprise(newSeed(), Date.now());
 advance(S, Date.now()); noteDeath(); save(); render();
+if (!me.name) askName();
 setInterval(loop, 1000);
 document.addEventListener('visibilitychange', loop);

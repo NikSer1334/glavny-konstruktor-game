@@ -64,3 +64,6 @@ svg.fac{width:100%;height:auto;display:block;margin-top:4px}
 details{color:var(--soft);font-size:15px;margin-top:10px}
 
 .tag{border:1px solid var(--ok);color:var(--ok);font-size:12px;padding:0 5px;margin-left:6px;white-space:nowrap}
+.who{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;margin:8px 0;padding:8px 12px;background:var(--card);color:var(--ink);border:2px solid var(--ink);font:inherit;text-align:left}
+.who span{color:var(--soft);font-size:14px}
+.md input{width:100%;box-sizing:border-box;font:inherit;font-size:18px;padding:10px;margin:0 0 10px;background:var(--paper);color:var(--ink);border:2px solid var(--ink)}
