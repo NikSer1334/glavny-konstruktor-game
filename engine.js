@@ -338,11 +338,13 @@ function expire(S) {
   if (d.auto) d.auto(S); else { const c = d.ch[d.def]; c.run(S); }
   S.ev = null;
 }
+export const UDO_TICKS = 144;
+export const udoWait = S => S.jail && S.jail.triedAt != null ? Math.max(0, S.jail.triedAt + UDO_TICKS - S.t) : 0;
 export function udo(S) {
-  const j = S.jail; if (!j || S.ap < 1 || j.tried || S.dead) return false;
+  const j = S.jail; if (!j || S.ap < 1 || udoWait(S) || S.dead) return false;
   if ((j.tot - j.left) * j.thr < j.tot) { say(S, 'Рано: УДО возможно после отбытия 1/' + j.thr + ' срока.'); return false; }
-  S.ap -= 1; S.money -= 10; j.tried = true;
-  if (nxt(S) < clamp(.3 + S.favor / 200, .3, .75)) { S.jail = null; say(S, 'УДО одобрено: вы на свободе.'); } else say(S, 'В УДО отказали. Можно подать снова позже.');
+  S.ap -= 1; S.money -= 10; j.triedAt = S.t;
+  if (nxt(S) < clamp(.3 + S.favor / 200, .3, .75)) { S.jail = null; say(S, 'УДО одобрено: вы на свободе.'); } else say(S, 'В УДО отказали. Снова подать можно через 24 часа.');
   clampAll(S); return true;
 }
 export function jailBribe(S) {

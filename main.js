@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES } from './news.js';
 import { initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
@@ -201,7 +201,7 @@ function paperSection() {
   const sw = (p, n) => '<button class="' + (page === p ? 'on' : '') + '" onclick="setPage(\'' + p + '\')">' + n + '</button>';
   return '<div class="sw">' + sw('news', 'Газета') + sw('rules', 'Правила') + '</div>' + (page === 'news'
     ? '<div class="paper"><h2>Заводской гудок</h2>' + NEWS.map(n => '<article><small>' + n.date + '</small><h3>' + n.title + '</h3><p>' + n.text + '</p></article>').join('') + '</div>'
-    : RULES.map(r => '<div class="card"><b>' + r[0] + '</b><div class="weak">' + r[1] + '</div></div>').join(''));
+    : RULES.map((r, i) => '<details class="card rule" ' + (opened.has(100 + i) ? 'open ' : '') + 'ontoggle="toggleP(' + (100 + i) + ',this.open)"><summary><b>' + r[0] + '</b><span>▾</span></summary>' + r[1] + '</details>').join(''));
 }
 function profileSection() {
   const row = (k, v) => '<div class="card row"><span class="weak">' + k + '</span><b>' + v + '</b></div>';
@@ -225,9 +225,9 @@ function render() {
       + d.ch.map((c, i) => '<button class="ac' + (i === d.ch.length - 1 && S.ev.id === 'check' ? ' warn' : ' alt') + '" style="margin-top:6px" onclick="doChoose(' + i + ')"' + (busy || !c.need(S) ? ' disabled' : '') + '><b>' + c.l + '</b><span>' + c.s + '</span></button>').join('') + '</div>';
   }
   if (S.jail) {
-    const j = S.jail, canUdo = (j.tot - j.left) * j.thr >= j.tot && !j.tried;
+    const j = S.jail, canUdo = (j.tot - j.left) * j.thr >= j.tot && !udoWait(S);
     h += '<div class="card alert"><div class="t"><b>Под стражей</b><span class="weak">осталось около ' + Math.ceil(j.left / 6) + ' ч</span></div><div class="weak">' + j.a + '. Срок ' + fmtM(j.months) + ' (это ' + j.months + ' ч реального времени).</div>'
-      + '<button class="ac alt" style="margin-top:6px" onclick="doUdo()"' + (locked || !canUdo ? ' disabled' : '') + '><b>Прошение об УДО, −10 млрд</b><span>' + (canUdo ? 'Шанс выше при доверии инстанций.' : 'Рассматривают после отбытия 1/' + j.thr + ' срока.') + '</span></button>'
+      + '<button class="ac alt" style="margin-top:6px" onclick="doUdo()"' + (locked || !canUdo ? ' disabled' : '') + '><b>Прошение об УДО, −10 млрд</b><span>' + (canUdo ? 'Шанс выше при доверии инстанций.' : (udoWait(S) ? 'Повторно через ' + Math.ceil(udoWait(S) / 6) + ' ч.' : 'Рассматривают после отбытия 1/' + j.thr + ' срока.')) + '</span></button>'
       + '<button class="ac alt" style="margin-top:6px" onclick="doBribeOut()"' + (locked ? ' disabled' : '') + '><b>Взятка за выход, −40 млрд</b><span>Шанс 35%. Не сработает: срок +12 месяцев.</span></button></div>';
   }
   h += '<div class="ap"><b>Внимание</b>' + Array.from({ length: AP_MAX }, (_, i) => '<span class="d' + (i < Math.floor(S.ap) ? ' on' : '') + '"></span>').join('') + '<span class="weak">' + (S.ap < AP_MAX ? 'следующее через <span id="apt">…</span>' : 'полное') + '</span></div>';
