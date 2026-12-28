@@ -1,0 +1,335 @@
+// Тамагочи-предприятие: одно предприятие, реальное время, вечный дефицит.
+// Время идёт тиками по 10 минут. Один игровой месяц равен 6 тикам, то есть одному реальному часу.
+// Пока игрока нет, предприятие не стоит: потребности падают как обычно, а решения принимаются без вас.
+// Весь рандом идёт из seed внутри состояния, поэтому одинаковые действия дают одинаковый результат.
+export const VERSION = 2;
+export const TICK_MS = 10 * 60 * 1000;      // длина тика
+export const MAX_AWAY = 216;                 // сколько тиков догоняем после долгого отсутствия (36 часов)
+export const PRESENT_MS = 10 * 60 * 1000;    // сколько после последнего касания считаем, что игрок рядом
+export const AP_MAX = 5, AP_TICKS = 3;       // внимание: до 5 единиц, +1 каждые 30 минут
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function nxt(S) { S.r = (S.r + 0x6D2B79F5) >>> 0; let t = S.r; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+const rnd = (S, n) => Math.floor(nxt(S) * n);
+
+export const MN = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+export const fmt = m => MN[((m % 12) + 12) % 12] + ' ' + (1991 + Math.floor(m / 12));
+export const fmtM = m => (m >= 12 ? Math.floor(m / 12) + ' г. ' : '') + (m % 12 ? (m % 12) + ' мес.' : '');
+export const month = S => Math.floor(S.t / 6);
+// Эпохи идут сами по мере жизни предприятия: t — температура рандома, inc — доходы, leak/dec — уход людей и узлов, cost — цены, sanc — ограничения на поставки.
+export const EP = [
+  { n: 'Распад', b: 47, t: 1.0, inc: .5, leak: 6, dec: 8, cost: 1, sanc: 0 },
+  { n: 'Выживание', b: 83, t: .8, inc: .7, leak: 4, dec: 6, cost: 1, sanc: 0 },
+  { n: 'Кризис 1998', b: 107, t: 1.4, inc: .3, leak: 5, dec: 8, cost: 1.3, sanc: 0 },
+  { n: 'Подъём', b: 203, t: .6, inc: 1, leak: 2, dec: 4, cost: .9, sanc: 0 },
+  { n: 'Мировой кризис', b: 227, t: 1.2, inc: .6, leak: 4, dec: 6, cost: 1.2, sanc: 0 },
+  { n: 'Восстановление', b: 275, t: .8, inc: .9, leak: 3, dec: 4, cost: 1, sanc: 0 },
+  { n: 'Первые ограничения', b: 371, t: 1.1, inc: .8, leak: 4, dec: 6, cost: 1.1, sanc: .6 },
+  { n: 'После 2022', b: 407, t: 1.5, inc: .6, leak: 5, dec: 8, cost: 1.3, sanc: 1 },
+  { n: 'Импортозамещение', b: 1e9, t: 1.1, inc: .9, leak: 3, dec: 5, cost: 1.1, sanc: .8 }
+];
+export const epI = m => EP.findIndex(e => m <= e.b);
+export const ep = m => EP[epI(m)];
+export const hardOf = m => 1 + Math.min(1.5, m / 240);   // «всё хуже»: со временем давление растёт до ×2,5
+
+const POOLS = [
+  [{ n: 'Ту-204', kb: 'КБ «Туполев»', price: 60, T: 360 }, { n: 'Ил-96', kb: 'КБ «Ил»', price: 70, T: 420 }, { n: 'Ту-154М', kb: 'КБ «Туполев»', price: 45, T: 300 }, { n: 'Ил-114', kb: 'КБ «Ил»', price: 40, T: 300 }],
+  [{ n: 'Superjet 100', kb: 'КБ «Сухой»', price: 65, T: 400 }, { n: 'Ту-204СМ', kb: 'КБ «Туполев»', price: 55, T: 360 }, { n: 'Ил-96-400', kb: 'КБ «Ил»', price: 70, T: 420 }, { n: 'Ту-214', kb: 'КБ «Туполев»', price: 60, T: 380 }],
+  [{ n: 'МС-21', kb: 'КБ «Яковлев»', price: 80, T: 460 }, { n: 'SJ-100', kb: 'КБ «Яковлев»', price: 65, T: 380 }, { n: 'Ил-114-300', kb: 'КБ «Ил»', price: 55, T: 340 }, { n: 'Ту-214', kb: 'КБ «Туполев»', price: 65, T: 380 }]
+];
+const pickProject = S => { const y = 1991 + Math.floor(month(S) / 12), pool = POOLS[y < 2006 ? 0 : y < 2014 ? 1 : 2]; return { ...pool[rnd(S, 4)], p: 0 }; };
+
+export const FAILS = [['Отказ радиовысотомера',1],['Помпаж двигателя',2],['Программный сбой',1],['Отказ СДУ',3],['Отказ насоса',1],['Разгерметизация',3],['Отказ генератора',2],['Ложный пожар двигателя',1],['Критический перевес',2],['Двойной отказ резерва',3]];
+// Ориентировочные вилки по мотивам УК РФ (месяцы = реальные часы). thr: УДО после 1/thr срока. Перед релизом сверить с актуальной редакцией.
+export const ARTS = [
+  { a: 'ст. 292 ч.1 УК РФ, служебный подлог', o: 'должностной подлог', lo: 6, hi: 24, thr: 3 },
+  { a: 'ст. 285 ч.1 УК РФ, злоупотребление полномочиями', o: 'злоупотребление должностью', lo: 12, hi: 48, thr: 3 },
+  { a: 'ст. 290 ч.2 УК РФ, получение взятки', o: 'получение взятки', lo: 24, hi: 72, thr: 2 },
+  { a: 'ст. 160 ч.4 УК РФ, растрата', o: 'хищение (растрата)', lo: 36, hi: 120, thr: 2 },
+  { a: 'ст. 159 ч.4 УК РФ, мошенничество', o: 'хищение (мошенничество)', lo: 60, hi: 120, thr: 2 },
+  { a: 'ст. 263 УК РФ, нарушение правил безопасности воздушного транспорта', o: 'нарушение правил полётов', lo: 12, hi: 60, thr: 3 }
+];
+const PASSIVE = [
+  [['Распад кооперации: поставщики остались в других странах. Узлы −10.', S => { S.parts -= 10; }], ['Заказы упали, серия стоит. −6 млрд.', S => { S.money -= 6; }], ['Конструкторы уходят в коммерцию. Люди −8.', S => { S.people -= 8; }]],
+  [['Серия выручает: небольшая партия. +10 млрд.', S => { S.money += 10; }], ['Задержка зарплат. Люди −6, инстанции −4.', S => { S.people -= 6; S.favor -= 4; }], ['Появились инвесторы с идеей «зато быстро». Аппетит +6.', S => { S.app += 6; }]],
+  [['Кризис 1998 года: рубль обесценился, узлы подорожали. −15 млрд.', S => { S.money -= 15; }], ['Авиакомпании не платят. −8 млрд.', S => { S.money -= 8; }], ['Ушли лучшие испытатели. Люди −8.', S => { S.people -= 8; }]],
+  [['Растут перевозки: авиакомпаниям нужны машины. +14 млрд.', S => { S.money += 14; }], ['Заговорили об объединении КБ в одну корпорацию. Инстанции +6.', S => { S.favor += 6; }], ['Рынок оживает, возвращаются люди. Люди +6.', S => { S.people += 6; }]],
+  [['Мировой кризис: заказчики откладывают платежи. −10 млрд.', S => { S.money -= 10; }], ['Банки закрыли кредитные линии. Инстанции −4.', S => { S.favor -= 4; }], ['Перевозки сократились, заказы на ремонт горят. −6 млрд.', S => { S.money -= 6; }]],
+  [['Рынок отскочил: новые договоры. +14 млрд.', S => { S.money += 14; }], ['Нашлись иностранные партнёры по узлам. Узлы +8.', S => { S.parts += 8; }], ['Государственная программа поддержки отрасли. +10 млрд.', S => { S.money += 10; }]],
+  [['Зарубежный поставщик приостановил отгрузки. Узлы −12.', S => { S.parts -= 12; }], ['Заказчик требует отечественные узлы: проект −3%.', S => { S.proj.p -= 3; }], ['Специалисты ушли в смежные отрасли. Люди −8.', S => { S.people -= 8; }]],
+  [['Ограничения на поставки электроники. Узлы −15.', S => { S.parts -= 15; }], ['Платёжные сложности с зарубежными партнёрами. −10 млрд.', S => { S.money -= 10; }], ['Параллельные поставки выручили. Узлы +10.', S => { S.parts += 10; }]],
+  [['Первые серийные узлы отечественного производства. Узлы +10.', S => { S.parts += 10; }], ['Государственная программа импортозамещения: транш. +16 млрд.', S => { S.money += 16; }], ['Сертификационные испытания затягиваются: проект −3%.', S => { S.proj.p -= 3; }]]
+];
+
+const KIND = { n: 'нормально', g: 'повезло', b: 'плохо', a: 'абсурд' };
+const say = (S, t) => { S.log.unshift(fmt(month(S)) + ': ' + t); S.log = S.log.slice(0, 6); if (S._lines) S._lines.push(t); };
+export const odds = S => { const t = ep(month(S)).t, b = Math.min(.45, .18 * t), a = Math.min(.15, .05 * t), g = clamp(.22 / t, .1, .35); return { g, b, a, n: 1 - g - b - a }; };
+const fate = S => { const o = odds(S), r = nxt(S); return r < o.a ? 'a' : r < o.a + o.b ? 'b' : r < o.a + o.b + o.g ? 'g' : 'n'; };
+const clampAll = S => { S.people = clamp(S.people, 0, 100); S.parts = clamp(S.parts, 0, 100); S.favor = clamp(S.favor, 0, 100); S.app = clamp(S.app, 0, 100); S.imp = clamp(S.imp, 0, 100); S.proj.p = clamp(S.proj.p, 0, 99.99); S.ap = clamp(S.ap, 0, AP_MAX); };
+export const Q = S => S.money > 0 ? Math.max(.25, Math.min(S.people, S.parts) / 100) * (S.jail ? .7 : 1) : .12;
+
+// ---------- Эволюция техники ----------
+// Четыре ветки поколений. Новое поколение открывается с определённого года (at — месяц от января 1991) и изучается в реальном времени.
+// Каждое поколение даёт постоянный плюс, но требует содержания и меняет зависимость от импорта: прогресс не бесплатен.
+// Если не развиваться, техника отстаёт от эпохи, и самолёты продаются хуже.
+export const BRANCHES = [
+  { k: 'frame', n: 'Планер и материалы', bonus: '+10% к цене самолёта', gens: [
+    { n: 'Алюминиевые сплавы', at: 0 },
+    { n: 'Современные сплавы и обработка', at: 96, cost: 30, T: 144, imp: 10 },
+    { n: 'Композитное крыло', at: 228, cost: 55, T: 216, imp: 20 },
+    { n: 'Отечественные композиты', at: 372, cost: 70, T: 288, imp: -25 }] },
+  { k: 'engines', n: 'Двигатели', bonus: '−10% расход узлов', gens: [
+    { n: 'Д-30КУ и ПС-90А', at: 0 },
+    { n: 'ПС-90А2', at: 120, cost: 35, T: 144, imp: 5 },
+    { n: 'ПД-14', at: 276, cost: 60, T: 240, imp: 15 },
+    { n: 'ПД-8 и ПД-35', at: 372, cost: 70, T: 288, imp: -20 }] },
+  { k: 'avionics', n: 'Авионика', bonus: '−10% убыль людей', gens: [
+    { n: 'Бортинженер и стрелочные приборы', at: 0 },
+    { n: 'Цифровая кабина без бортинженера', at: 60, cost: 30, T: 144, imp: 10, done: S => { S.people -= 6; return 'Бортинженеры уходят в запас. Люди −6.'; } },
+    { n: 'Интегрированная модульная авионика', at: 204, cost: 55, T: 216, imp: 25 },
+    { n: 'Отечественная электроника и авионика', at: 372, cost: 70, T: 288, imp: -30 }] },
+  { k: 'prod', n: 'Производство', bonus: '+12% к скорости сборки', gens: [
+    { n: 'Ручная сборка и макеты', at: 0 },
+    { n: 'Станки с ЧПУ', at: 72, cost: 28, T: 144, imp: 10 },
+    { n: 'Цифровое проектирование и двойник', at: 240, cost: 55, T: 216, imp: 15 },
+    { n: 'Автоматизированная сборка', at: 372, cost: 70, T: 288, imp: -10 }] }
+];
+export function mods(S) {
+  const mo = month(S), [f, en, av, pr] = S.tech; let obs = 0;
+  BRANCHES.forEach((B, i) => { const top = B.gens.reduce((a, g, k) => g.at <= mo ? k : a, 0); obs += Math.max(0, top - S.tech[i] - 1); });
+  return { price: (1 + .10 * f) * Math.max(.5, 1 - .08 * obs), partsUse: 1 - .10 * en, peopleUse: 1 - .10 * av, speed: 1 + .12 * pr, upkeep: .012 * (f + en + av + pr), obs };
+}
+export const nextGen = (S, b) => BRANCHES[b].gens[S.tech[b] + 1] || null;
+export const genCost = (S, g) => Math.round(g.cost * ep(month(S)).cost);
+export function startResearch(S, b) {
+  const g = BRANCHES[b] && nextGen(S, b); if (!g || S.dead || S.ap < 1 || S.research || g.at > month(S) || S.money < genCost(S, g)) return false;
+  S.ap -= 1; S.money -= genCost(S, g); S.research = { b, left: g.T, tot: g.T };
+  say(S, 'Начали изучать «' + g.n + '»: ' + BRANCHES[b].n + '. Около ' + Math.round(g.T / 6) + ' ч при полных силах.'); return true;
+}
+function finishResearch(S) {
+  const b = S.research.b; S.tech[b]++; const g = BRANCHES[b].gens[S.tech[b]]; S.imp = clamp(S.imp + g.imp, 0, 100); S.research = null;
+  say(S, 'Освоено: «' + g.n + '»' + (g.imp > 0 ? '. Зависимость от импорта +' + g.imp : g.imp < 0 ? '. Зависимость от импорта ' + g.imp : '') + '.');
+  if (g.done) say(S, g.done(S));
+}
+
+// ---------- Контракты на поставку ----------
+// sell — поставить заказчику N самолётов к сроку (аванс, премия к цене, штраф за срыв).
+// aft — сервис и запчасти: раз в 6 часов отдаёте узлы за деньги.
+// buy — поставщик раз в 6 часов привозит узлы по твёрдой цене, но может сорвать (особенно под ограничениями).
+export const MAX_ACTIVE = 3, CONTRACT_PERIOD = 36;
+const CUST = [['Аэрофлот','Региональная авиакомпания','Минтранс'], ['Региональная авиакомпания','Грузовой перевозчик','Администрация области'], ['Авиакомпания с долгами','Государственный заказчик','Лизинговая контора'], ['Аэрофлот','Региональная авиакомпания','Лизинговая компания'], ['Аэрофлот','Лизинговая компания','Региональная авиакомпания'], ['Аэрофлот','ГТЛК','Региональная авиакомпания'], ['Аэрофлот','ГТЛК','Государственный заказчик'], ['Аэрофлот','ГТЛК','Спецзаказчик'], ['Аэрофлот','ГТЛК','Региональный перевозчик']];
+const SUPP = ['Смежный завод', 'Приборный завод', 'Металлургический комбинат'];
+function genContract(S) {
+  const mo = month(S), e = ep(mo), ci = epI(mo), m = mods(S), r = rnd(S, 100);
+  const o = { id: 'c' + Math.floor(nxt(S) * 1e6).toString(36), taken: false, ttl: 24, miss: 0 };
+  if (r < 40) { o.kind = 'sell'; o.cust = CUST[ci][rnd(S, 3)]; o.n = 1 + rnd(S, 2); o.per = Math.round(S.proj.price * e.inc * m.price * (1.25 + nxt(S) * .3)); o.adv = Math.round(o.per * o.n * .25); o.dl = Math.round(o.n * S.proj.T * (1.05 + nxt(S) * .45)); o.pen = o.adv + 10; o.left = o.n; }
+  else if (r < 70) { o.kind = 'aft'; o.cust = CUST[ci][rnd(S, 3)]; o.q = 4 + rnd(S, 3); o.pay = Math.round(o.q * 1.4); o.left = 8 + rnd(S, 5); o.pen = 12; }
+  else { o.kind = 'buy'; o.cust = e.sanc > 0 && rnd(S, 2) ? 'Параллельный поставщик' : SUPP[rnd(S, 3)]; o.q = 8 + rnd(S, 5); o.c = Math.round(o.q * .5); o.left = 6 + rnd(S, 5); }
+  return o;
+}
+export const activeContracts = S => S.contracts.filter(c => c.taken);
+export const contractNeed = (S, c) => c.kind === 'aft' ? (S.parts >= 10 ? '' : 'нужен запас узлов от 10') : c.kind === 'buy' ? (S.money >= 2 * c.c ? '' : 'не хватает денег') : '';
+export function takeContract(S, id) {
+  const c = S.contracts.find(x => x.id === id); if (!c || c.taken || S.dead || S.ap < 1 || activeContracts(S).length >= MAX_ACTIVE || contractNeed(S, c)) return false;
+  S.ap -= 1; c.taken = true; c.ttl = 999;
+  if (c.kind === 'sell') { S.money += c.adv; say(S, 'Контракт: «' + c.cust + '», ' + c.n + ' самолёт(а), аванс +' + c.adv + ' млрд, срок около ' + Math.round(c.dl / 6) + ' ч.'); }
+  else say(S, 'Контракт: «' + c.cust + '», ' + (c.kind === 'aft' ? 'сервис и запчасти' : 'поставка узлов вам') + ', ' + c.left + ' поставок раз в 6 часов.');
+  return true;
+}
+function contractsTick(S, e) {
+  const gone = [];
+  for (const c of S.contracts) {
+    if (!c.taken) { c.ttl--; if (c.ttl <= 0) gone.push(c); continue; }
+    if (c.kind === 'sell') { c.dl--; if (c.dl <= 0) { S.money -= c.pen; S.favor -= 6; gone.push(c); say(S, 'Срыв контракта «' + c.cust + '»: поставлено ' + (c.n - c.left) + ' из ' + c.n + '. Штраф −' + c.pen + ' млрд, инстанции −6.'); } }
+    else if (S.t % CONTRACT_PERIOD === 0) {
+      if (c.kind === 'aft') {
+        if (S.parts >= c.q) { S.parts -= c.q; S.money += c.pay; }
+        else { c.miss++; S.favor -= 2; say(S, 'Не хватило узлов для сервиса «' + c.cust + '». Инстанции −2.'); if (c.miss >= 3) { S.money -= c.pen; S.favor -= 6; gone.push(c); say(S, '«' + c.cust + '» расторг сервисный контракт. Штраф −' + c.pen + ' млрд, инстанции −6.'); continue; } }
+        if (--c.left <= 0) { S.favor += 4; gone.push(c); say(S, 'Сервисный контракт «' + c.cust + '» выполнен. Инстанции +4.'); }
+      } else {
+        const rel = clamp(.92 - e.sanc * .25 * (.5 + S.imp / 100), .5, .95);
+        if (nxt(S) < rel) { S.parts += c.q; S.money -= c.c; } else { S.money -= Math.round(c.c / 2); c.miss++; say(S, '«' + c.cust + '» сорвал поставку узлов, предоплата пропала.'); }
+        if (--c.left <= 0) { gone.push(c); say(S, 'Контракт на поставку узлов с «' + c.cust + '» завершён.'); }
+      }
+    }
+  }
+  if (gone.length) S.contracts = S.contracts.filter(c => !gone.includes(c));
+  if (S.t % 12 === 0 && S.contracts.filter(c => !c.taken).length < 3 && nxt(S) < .7) S.contracts.push(genContract(S));
+}
+
+// ---------- Действия игрока (стоят единицу внимания) ----------
+export const ACT_ORDER = ['hire', 'parts', 'favor', 'gig', 'test', 'pray'];
+export const ACT = {
+  hire: { t: 'Нанять людей', c: 5, d: 'Люди +12 и обычный набор проблем.', fx: {
+    n: S => { S.people += 12; return 'Набрали инженеров. Люди +12.'; },
+    g: S => { S.people += 20; return 'Вернулся ветеран и привёл учеников. Люди +20.'; },
+    b: S => { S.people += 5; S.app += 4; return 'Взяли родственников нужных людей. Люди +5, аппетит +4.'; },
+    a: S => { S.people += 12; S.favor += 8; S.app += 8; return 'Зять проверяющего зачислен в конструкторы. Люди +12, инстанции +8, аппетит +8.'; } } },
+  parts: { t: 'Достать узлы', c: 5, d: 'Узлы +14, если повезёт с поставщиком.', fx: {
+    n: S => { S.parts += 14; return 'Узлы нашлись. Узлы +14.'; },
+    g: S => { S.parts += 24; return 'Склад закрывающегося завода отдали за копейки. Узлы +24.'; },
+    b: S => { S.parts += 4; S.money -= 4; return 'Привезли не те узлы. Узлы +4, −4 млрд.'; },
+    a: S => { S.parts += 14; S.proj.p -= 3; return 'Узлы с другими допусками, переделываем стыковку. Узлы +14, проект −3%.'; } } },
+  favor: { t: 'Задобрить инстанции', c: 4, d: 'Доверие растёт, аппетит системы тоже.', fx: {
+    n: S => { S.favor += 14; S.app += 8; return 'Согласования идут легче. Инстанции +14, аппетит +8.'; },
+    g: S => { S.favor += 22; S.app += 6; return 'Вас запомнили с лучшей стороны. Инстанции +22, аппетит +6.'; },
+    b: S => { S.app += 8; return 'Взяли и ничего не сделали. Аппетит +8.'; },
+    a: S => { S.favor -= 10; S.force = true; return 'Проверяющий оказался честным и всё записал. Инстанции −10, жди проверку.'; } } },
+  gig: { t: 'Взять халтуру', c: 0, d: 'Деньги за счёт людей и узлов. Всегда в минус по ресурсам.', fx: {
+    n: S => { S.money += 14; S.people -= 3; S.parts -= 6; return 'Сделали ремонт на стороне. +14 млрд, люди −3, узлы −6.'; },
+    g: S => { S.money += 22; S.people -= 3; S.parts -= 6; return 'Заказчик заплатил вперёд. +22 млрд, люди −3, узлы −6.'; },
+    b: S => { S.money += 6; S.people -= 6; S.parts -= 8; return 'Недоплатили и ещё задержали. +6 млрд, люди −6, узлы −8.'; },
+    a: S => { S.parts -= 12; return 'Заказчик исчез вместе с деталями. Узлы −12, денег нет.'; } } },
+  test: { t: 'Лётные испытания', c: 3, d: 'Три барабана отказов.' },
+  pray: { t: 'Помолиться', c: 0, d: 'Последняя надежда.', fx: {
+    n: S => { S.ap += .5; return 'Полегчало: внимание +0,5.'; },
+    g: S => { S.ap += 1; return 'Помогло сильно: внимание +1.'; },
+    b: S => { S.money -= 12; return 'Построили часовню у взлётной полосы. −12 млрд.'; },
+    a: S => { S.money -= 10; S.favor += 10; return 'Часовню освятили при проверяющих. −10 млрд, инстанции +10.'; } } }
+};
+function flight(S) {
+  const f = [0, 0, 0].map(() => FAILS[rnd(S, FAILS.length)]); S.reels = f.map(x => x[0]);
+  const sev = f.reduce((a, x) => a + x[1], 0) + (ep(month(S)).t > 1.2 ? 1 : 0), n = S.proj.n + ': ';
+  if (sev <= 4) { S.proj.p += 6; say(S, '[повезло] ' + n + 'испытания прошли чисто. +6%.'); }
+  else if (sev <= 6) { S.proj.p += 2; S.money -= 3; say(S, '[нормально] ' + n + 'замечания комиссии. +2%, −3 млрд.'); }
+  else { S.proj.p -= 4; S.money -= 10; say(S, '[плохо] ' + n + 'тяжёлый отказ. −4%, −10 млрд.'); if (rnd(S, 4) === 0) { S.proj.p -= 12; S.money -= 25; say(S, '[абсурд] Посадка в поле. Опытный образец потерян: −12%, −25 млрд.'); } }
+}
+export function act(S, k) {
+  const a = ACT[k]; if (!a || S.dead || S.ap < 1) return false;
+  if (k === 'gig' && S.jail) { say(S, 'Из-под стражи халтуру не возьмёшь.'); return false; }
+  S.ap -= 1; S.money -= Math.round(a.c * ep(month(S)).cost);
+  if (k === 'test') flight(S); else { const f = fate(S); say(S, '[' + KIND[f] + '] ' + a.fx[f](S)); }
+  clampAll(S); return true;
+}
+
+// ---------- События, на которые надо отреагировать ----------
+const sit = S => {
+  const a = ARTS[rnd(S, ARTS.length)], m = a.lo + rnd(S, a.hi - a.lo + 1);
+  S.jail = { a: S.t >= 72 * 6 ? a.a : 'УК РСФСР: ' + a.o, tot: m * 6, left: m * 6, thr: a.thr, tried: false, months: m };
+  S.people -= 10; S.favor -= 15; say(S, 'Вы сели. ' + S.jail.a + ': ' + fmtM(m) + ' (около ' + m + ' ч реального времени). Внимание копится вдвое медленнее, халтура закрыта.');
+};
+export const EVDEF = {
+  check: { t: 'Проверка', d: 'Комиссия нашла перерасход и странные траты. Чистого выхода нет.', def: 1, ch: [
+    { l: 'Решить вопрос', s: '−25 млрд, аппетит +10. Сработает не всегда.', need: S => S.money >= 25 && !S.ev.f.b, run: S => {
+      S.money -= 25; S.app += 10;
+      if (nxt(S) < clamp(.55 + S.favor / 300, .4, .8)) { S.favor += 5; say(S, 'Проверку закрыли вопросом на 25 млрд. Аппетит +10.'); return true; }
+      S.ev.f.b = 1; say(S, 'Деньги взяли, а проверяющий всё равно доложил. Остались козёл отпущения и скамья.'); return false; } },
+    { l: 'Назначить виноватого', s: 'Шанс 65%. Люди −15, инстанции −10.', need: S => !S.ev.f.g, run: S => {
+      if (nxt(S) < .65) { S.people -= 15; S.favor -= 10; say(S, 'Нашли виноватого. Часть людей потеряна.'); return true; }
+      S.ev.f.g = 1; say(S, 'Козёл отпущения не нашёлся: виноватый оказался слишком нужным.'); return false; } },
+    { l: 'Сесть самому', s: 'Статья и срок выпадают случайно.', need: () => true, run: S => { sit(S); return true; } }],
+    auto: S => { const d = EVDEF.check; if (!d.ch[1].need(S) || !d.ch[1].run(S)) { if (S.ev) sit(S); } } },
+  order: { t: 'Срочный заказ', d: 'Авиакомпания просит срочную доработку машины.', def: 1, ch: [
+    { l: 'Взять', s: '+18 млрд, люди −6, узлы −8.', need: () => true, run: S => { S.money += 18; S.people -= 6; S.parts -= 8; say(S, 'Взяли срочный заказ. +18 млрд, люди −6, узлы −8.'); return true; } },
+    { l: 'Отказаться', s: 'Инстанции −4.', need: () => true, run: S => { S.favor -= 4; say(S, 'Отказались от срочного заказа. Инстанции −4.'); return true; } }] },
+  supplier: { t: 'Поставщик срывает отгрузку', d: 'Партия узлов застряла, обещают «на днях».', def: 1, ch: [
+    { l: 'Заплатить за срочность', s: '−10 млрд, узлы +10.', need: S => S.money >= 10, run: S => { S.money -= 10; S.parts += 10; say(S, 'Заплатили за срочную доставку. −10 млрд, узлы +10.'); return true; } },
+    { l: 'Ждать', s: 'Узлы −10.', need: () => true, run: S => { S.parts -= 10; say(S, 'Ждали, узлы не пришли. Узлы −10.'); return true; } }] },
+  engineer: { t: 'Уходит ведущий инженер', d: 'Его зовут в частную фирму.', def: 1, ch: [
+    { l: 'Повысить зарплату', s: '−8 млрд.', need: S => S.money >= 8, run: S => { S.money -= 8; say(S, 'Инженера удержали. −8 млрд.'); return true; } },
+    { l: 'Отпустить', s: 'Люди −10.', need: () => true, run: S => { S.people -= 10; say(S, 'Инженер ушёл. Люди −10.'); return true; } }] },
+  ministry: { t: 'Приехали из министерства', d: 'Хотят посмотреть цех и «поговорить о перспективах».', def: 1, ch: [
+    { l: 'Принять как положено', s: '−5 млрд, инстанции +10, аппетит +6.', need: S => S.money >= 5, run: S => { S.money -= 5; S.favor += 10; S.app += 6; say(S, 'Приняли как положено. −5 млрд, инстанции +10, аппетит +6.'); return true; } },
+    { l: 'Показать цех и всё', s: 'Инстанции −2.', need: () => true, run: S => { S.favor -= 2; say(S, 'Показали цех как есть. Инстанции −2.'); return true; } }] },
+  grant: { t: 'Транш на развитие', d: 'Госпрограмма предлагает деньги под отчётность.', def: 1, ch: [
+    { l: 'Взять', s: '+20 млрд, аппетит +10.', need: () => true, run: S => { S.money += 20; S.app += 10; say(S, 'Взяли транш. +20 млрд, аппетит +10.'); return true; } },
+    { l: 'Не брать', s: 'Инстанции +4.', need: () => true, run: S => { S.favor += 4; say(S, 'От транша отказались: меньше отчётов. Инстанции +4.'); return true; } }] }
+};
+const EV_POOL = ['order', 'supplier', 'engineer', 'ministry', 'grant'];
+export const EV_TICKS = 6;
+function openEvent(S, id) { S.ev = { id, ttl: EV_TICKS, f: {} }; say(S, 'Зовут: ' + EVDEF[id].t + '. На решение около часа.'); }
+export function choose(S, i) {
+  if (!S.ev || S.dead) return false; const d = EVDEF[S.ev.id], c = d.ch[i];
+  if (!c || !c.need(S)) return false;
+  const done = c.run(S); if (done !== false) S.ev = null; else S.ev.ttl += 2;
+  clampAll(S); return true;
+}
+function expire(S) {
+  const d = EVDEF[S.ev.id]; say(S, 'Время вышло, решили без вас: ' + d.t + '.');
+  if (d.auto) d.auto(S); else { const c = d.ch[d.def]; c.run(S); }
+  S.ev = null;
+}
+export function udo(S) {
+  const j = S.jail; if (!j || S.ap < 1 || j.tried || S.dead) return false;
+  if ((j.tot - j.left) * j.thr < j.tot) { say(S, 'Рано: УДО возможно после отбытия 1/' + j.thr + ' срока.'); return false; }
+  S.ap -= 1; S.money -= 10; j.tried = true;
+  if (nxt(S) < clamp(.3 + S.favor / 200, .3, .75)) { S.jail = null; say(S, 'УДО одобрено: вы на свободе.'); } else say(S, 'В УДО отказали. Можно подать снова позже.');
+  clampAll(S); return true;
+}
+export function jailBribe(S) {
+  const j = S.jail; if (!j || S.ap < 1 || S.dead) return false;
+  S.ap -= 1; S.money -= 40; S.app += 10;
+  if (nxt(S) < .35) { S.jail = null; say(S, 'Вопрос о досрочном выходе решён за 40 млрд. Вы на свободе.'); } else { j.left += 72; say(S, 'Взятка за выход не сработала: добавили ещё 12 месяцев.'); }
+  clampAll(S); return true;
+}
+
+// ---------- Ход времени ----------
+function die(S, why, text) { S.dead = { why, t: S.t, text }; say(S, text); }
+export function drift(S) {   // ожидаемое изменение за тик без событий и доходов, для подсказок «через сколько кончится»
+  const mo = month(S), e = ep(mo), h = hardOf(mo), m = mods(S), hit = e.sanc * (.3 + S.imp / 50);   // чем больше импорта в технике, тем больнее ограничения
+  return { money: -((.10 + .05 * e.cost) * h + m.upkeep), people: -(e.leak / 100) * h * m.peopleUse, parts: -((e.dec + 6 * hit) / 100) * h * m.partsUse, favor: -(.02 + (S.app > 60 ? .03 : 0)) * h };
+}
+function tick(S, away) {
+  const mo = month(S), h = hardOf(mo), k = 1, d = drift(S), e = ep(mo);
+  S.t++;
+  if (S.t % AP_TICKS === 0) S.ap = Math.min(AP_MAX, S.ap + (S.jail ? .5 : 1));
+  // производство: упирается в самое слабое звено
+  const m = mods(S);
+  S.proj.p += 100 / S.proj.T * Q(S) * m.speed;
+  if (S.proj.p >= 100) {
+    const c = S.contracts.find(x => x.taken && x.kind === 'sell' && x.left > 0), inc = c ? c.per : Math.round(S.proj.price * e.inc * m.price);
+    S.money += inc; S.built++; S.favor += 4; say(S, 'Сдан самолёт «' + S.proj.n + '»' + (c ? ' по контракту «' + c.cust + '»' : '') + '. +' + inc + ' млрд, инстанции +4.');
+    if (c && --c.left <= 0) { S.favor += 6; S.contracts = S.contracts.filter(x => x !== c); say(S, 'Контракт «' + c.cust + '» выполнен: поставлено ' + c.n + '. Инстанции +6.'); }
+    S.proj = pickProject(S);
+  }
+  if (S.research) { S.research.left -= clamp(S.people / 100, .3, 1) * (S.money > 0 ? 1 : .3); if (S.research.left <= 0) finishResearch(S); }
+  contractsTick(S, e);
+  if (m.obs > S.obs) say(S, 'Иномарки и новая техника обгоняют: отставание от эпохи ' + m.obs + '. Самолёты продаются хуже.');
+  S.obs = m.obs;
+  S.money += d.money * k; S.people += d.people * k; S.parts += d.parts * k; S.favor += d.favor * k; S.app -= .03;
+  S.peak = Math.max(S.peak, S.money);
+  if (S.jail) { S.people -= .03 * k; S.jail.left--; if (S.jail.left <= 0) { S.jail = null; say(S, 'Срок отбыт: вы вышли на свободу.'); } }
+  // события приходят всегда. Если игрока нет, срок решения истекает, и предприятие решает за вас, обычно хуже
+  const slow = Q(S) < .35, pc = Math.min(.6, (.0012 + S.app / 60000 + (slow ? .004 : 0)) * h);
+  const rCheck = nxt(S), rEv = nxt(S), rPas = nxt(S);
+  if (S.ev) { S.ev.ttl--; if (S.ev.ttl <= 0) expire(S); }
+  else if (!S.jail) { if (S.force || rCheck < pc) { S.force = false; openEvent(S, 'check'); } else if (rEv < .09) openEvent(S, EV_POOL[rnd(S, EV_POOL.length)]); }
+  if (rPas < .06) { const ev = PASSIVE[epI(month(S))][rnd(S, 3)]; say(S, ev[0]); ev[1](S); }
+  clampAll(S);
+  if (S.money < -80) die(S, 'bankrupt', 'Банкротство: долги больше, чем может вынести предприятие.');
+  else if (S.people <= 0) die(S, 'empty', 'КБ опустело: некому работать.');
+  else { S.zeroFavor = S.favor <= 0 ? (S.zeroFavor | 0) + 1 : 0; if (S.zeroFavor >= 72) die(S, 'closed', 'Предприятие закрыто решением инстанций: доверия не осталось.'); }
+}
+export function touch(S, now) { S.seen = now; }
+// Догоняет время до момента now. Возвращает, сколько тиков прошло. Если игрока долго не было, собирает отчёт «пока вас не было».
+export function advance(S, now) {
+  if (S.dead) return 0;
+  let n = Math.floor((now - S.tickAt) / TICK_MS); if (n <= 0) return 0;
+  let skipped = 0; if (n > MAX_AWAY) { skipped = n - MAX_AWAY; S.tickAt += skipped * TICK_MS; n = MAX_AWAY; }
+  let before = null, awayTicks = 0; S._lines = [];
+  for (let i = 0; i < n && !S.dead; i++) {
+    S.tickAt += TICK_MS; const away = S.tickAt > S.seen + PRESENT_MS;
+    if (away && !before) before = { money: S.money, people: S.people, parts: S.parts, favor: S.favor, built: S.built };
+    if (away) awayTicks++;
+    tick(S, away);
+  }
+  if (awayTicks >= 6 && before) S.report = { ticks: awayTicks, skipped, d: { money: S.money - before.money, people: S.people - before.people, parts: S.parts - before.parts, favor: S.favor - before.favor, built: S.built - before.built }, lines: S._lines.slice(0, 6), dead: !!S.dead };
+  delete S._lines; return n;
+}
+
+export function newEnterprise(seed, now) {
+  const S = { v: VERSION, r: seed >>> 0, born: now, tickAt: now, seen: now, t: 0, money: 100, people: 70, parts: 60, favor: 50, app: 15, ap: AP_MAX, proj: null, built: 0, peak: 100,
+    tech: [0, 0, 0, 0], imp: 0, research: null, contracts: [], obs: 0,
+    ev: null, jail: null, dead: null, force: false, zeroFavor: 0, report: null, reels: ['—', '—', '—'], log: [] };
+  S.proj = pickProject(S);
+  S.contracts.push(genContract(S), genContract(S));
+  S.log.push('Январь 1991. Союза нет, заказов нет, а предприятие живое и просит заботы. Всего всегда будет не хватать.');
+  return S;
+}
+// Подсказки для интерфейса
+export const mood = S => {
+  if (S.dead) return 'Закрыто';
+  const w = Math.min(S.people, S.parts, S.favor, S.money > 0 ? Math.min(100, S.money * 2) : 0);
+  return S.jail ? 'Руководитель под стражей' : S.ev ? 'Зовут, ждут решения' : w < 15 ? 'Едва живо' : w < 35 ? 'Тревожное' : w < 60 ? 'Держится' : 'Бодрое';
+};
+export const etaHours = (v, perTick) => perTick < 0 ? Math.max(0, v) / -perTick / 6 : Infinity;
+export const ageHours = S => S.t / 6;
