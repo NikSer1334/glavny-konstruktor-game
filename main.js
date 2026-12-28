@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, MAX_ACTIVE } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, MAX_ACTIVE } from './engine.js';
 import { initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
 const KEY = 'gk_tama_v1';
@@ -31,7 +31,7 @@ function saveName() {
   if (!v) { document.getElementById('nm').focus(); return; }
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
 }
-Object.assign(window, { doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -117,6 +117,46 @@ function planCard() {
     + (month(S) >= 12 ? '<button class="nw" onclick="doPoor()"' + (S.ap < 1 || S.dead ? ' disabled' : '') + '>Показать бедность: аппетит −10, инстанции −6, 1 внимание</button>' : '') + '</div>';
 }
 function doPoor() { advance(S, Date.now()); if (poverty(S)) buzz(); touch(S, Date.now()); save(); render(); }
+function slotSection() {
+  const b = slot(S), mins = (SPIN_TICKS - (S.t - S.spinT)) * 10;
+  return '<div class="cab"><h2>Ёбаный рандом</h2><div class="sub2">побеждают простейшие</div>'
+    + '<div class="rl">' + S.reels.map(r => '<div class="reel">' + r + '</div>').join('') + '</div>'
+    + '<button class="lever" onclick="doSpin()"' + (busy || S.dead || S.spins < 1 ? ' disabled' : '') + '>Дёргать: лётные испытания! −' + Math.round(3 * ep(month(S)).cost) + ' млрд</button>'
+    + '<div class="sub2">Накоплено прокрутов: <b>' + S.spins + '</b> из ' + SPIN_MAX + '. ' + (S.spins >= SPIN_MAX ? 'Запас полон, новые сгорают.' : 'Следующий через ' + Math.floor(mins / 60) + ' ч ' + mins % 60 + ' мин.') + '</div></div>'
+    + '<div class="card"><div class="t"><b>Испытательный борт №' + b.no + '</b><span class="weak">' + S.proj.n + '</span></div><div class="weak">Полётов: ' + b.flights + '. Ресурс борта: ' + b.hull + '%</div><div class="bar"><i style="width:' + b.hull + '%"></i></div></div>'
+    + '<h2>Полётный лист</h2>' + (b.log.length ? b.log.map(l => '<div class="card row"><span>Борт №' + l[0] + ', полёт ' + l[1] + '</span><b>' + l[2] + '</b></div>').join('') : '<div class="weak">Борт ещё не летал.</div>');
+}
+function doSpin() {
+  if (busy) return; advance(S, Date.now()); if (!spin(S)) return render();
+  touch(S, Date.now()); save(); buzz('medium');
+  const res = S.reels; busy = true; render(); let i = 0;
+  const id = setInterval(() => {
+    document.querySelectorAll('.reel').forEach(r => { r.textContent = FAILS[Math.floor(Math.random() * FAILS.length)][0]; });
+    if (++i > 14) { clearInterval(id); busy = false; S.reels = res; render(); }
+  }, 80);
+}
+const PARAMS = [
+  ['Деньги', 0, 'Тратятся на действия и сами утекают на содержание. Приходят за сданные самолёты, контракты и халтуру. Долг больше 80 млрд означает банкротство.'],
+  ['Люди', 1, 'Коллектив постепенно расходится. Стройка идёт по самому слабому звену, при нуле людей КБ закрывается.'],
+  ['Узлы', 2, 'Запас комплектующих. Расходуется на производство и контракты. Мало узлов: самолёт строится медленно.'],
+  ['Инстанции', 3, 'Доверие начальства. Если держится на нуле 12 часов, предприятие закрывают.'],
+  ['Аппетит', 4, 'Насколько вы заметны. Растёт от сданных бортов и испытаний. С 1992 года при 25 и выше приходят проверки.'],
+  ['Температура', 5, 'Хаос эпохи. Чем выше, тем чаще события и злее барабан. Управлять ею нельзя.'],
+  ['Выживаемость', 6, 'Очки за прожитые месяцы, самолёты, контракты и проверки в процентах от плана эпохи. Награды со временем мельчают.'],
+  ['Эффективность', 7, '30% запасы, 30% сданные борта против потерянных, 20% проверки, решённые «козлом отпущения», 20% независимость от импорта.'],
+  ['Импорт', 8, 'Доля зависимости техники от импорта. Чем выше, тем чаще красные отказы.']
+];
+const opened = new Set();
+function toggleP(i, on) { on ? opened.add(i) : opened.delete(i); }
+function paramSection() {
+  const H = S.hist || [], s = score(S), now = [S.money, S.people, S.parts, S.favor, S.app, temp(S) * 10, s.sv, s.eff, S.imp];
+  return '<h2>Параметры и их история</h2>' + PARAMS.map(([n, i, d]) => {
+    const k = i === 5 ? .1 : 1, v = H.map(h => h[i]).concat(Math.round(now[i])), max = Math.max(1, ...v), diff = v.length > 1 ? (v[v.length - 1] - v[v.length - 2]) * k : 0;
+    const f = x => i === 5 ? (x * k).toFixed(1) : x;
+    return '<details class="card" ' + (opened.has(i) ? 'open ' : '') + 'ontoggle="toggleP(' + i + ',this.open)"><summary><b>' + n + ': ' + f(v[v.length - 1]) + '</b><span class="spark">' + v.map(x => '<i style="height:' + Math.max(8, x / max * 100) + '%"></i>').join('') + '</span></summary><div>' + d + '</div>'
+      + '<div class="weak">С прошлой отметки: ' + (diff > 0 ? '+' : '') + (i === 5 ? diff.toFixed(1) : diff) + '. По месяцам: ' + v.map(f).join(' → ') + '</div></details>';
+  }).join('');
+}
 function profileSection() {
   const row = (k, v) => '<div class="card row"><span class="weak">' + k + '</span><b>' + v + '</b></div>';
   const next = RANKS.find(r => careerBuilt() < r[0]);
@@ -125,7 +165,7 @@ function profileSection() {
     + row('Поколений техники', S.tech.reduce((a, b) => a + b, 0)) + row('Крахов', rec.runs) + row('Лучший срок', rec.bestDays.toFixed(1) + ' сут') + row('Сроков под стражей', me.terms)
     + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
 }
-const TABS = [['home', '🏭', 'Завод'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Журнал'], ['me', '👤', 'Профиль']];
+const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Сводка']];
 let tab = 'home';
 function go(t) { tab = t; render(); window.scrollTo(0, 0); }
 const navBar = () => '<nav>' + TABS.map(t => '<button class="' + (tab === t[0] ? 'on' : '') + '" onclick="go(\'' + t[0] + '\')"><span>' + t[1] + '</span>' + t[2] + (t[0] === 'home' && (S.ev || S.jail) ? '<em>!</em>' : '') + '</button>').join('') + '</nav>';
@@ -145,10 +185,9 @@ function render() {
       + '<button class="ac alt" style="margin-top:6px" onclick="doBribeOut()"' + (locked ? ' disabled' : '') + '><b>Взятка за выход, −40 млрд</b><span>Шанс 35%. Не сработает: срок +12 месяцев.</span></button></div>';
   }
   h += '<div class="ap"><b>Внимание</b>' + Array.from({ length: AP_MAX }, (_, i) => '<span class="d' + (i < Math.floor(S.ap) ? ' on' : '') + '"></span>').join('') + '<span class="weak">' + (S.ap < AP_MAX ? 'следующее через <span id="apt">…</span>' : 'полное') + '</span></div>';
-  h += '<div class="acts">' + ACT_ORDER.map(k => { const a = ACT[k], cost = Math.round(a.c * e.cost); return '<button class="ac" onclick="doAct(\'' + k + '\')"' + (locked || (k === 'gig' && S.jail) ? ' disabled' : '') + '><b>' + a.t + '</b><span>' + (cost ? '−' + cost + ' млрд. ' : '') + a.d + '</span></button>'; }).join('') + '</div>';
+  h += '<div class="acts">' + ACT_ORDER.filter(k => k !== 'test').map(k => { const a = ACT[k], cost = Math.round(a.c * e.cost); return '<button class="ac" onclick="doAct(\'' + k + '\')"' + (locked || (k === 'gig' && S.jail) ? ' disabled' : '') + '><b>' + a.t + '</b><span>' + (cost ? '−' + cost + ' млрд. ' : '') + a.d + '</span></button>'; }).join('') + '</div>';
   h += '<div class="weak" style="margin-top:6px">Шансы любого действия: повезло ' + pr(o.g) + '%, плохо ' + pr(o.b) + '%, абсурд ' + pr(o.a) + '%. Температура рандома ' + e.t.toFixed(1) + '.</div>';
-  h += '<div class="rl">' + S.reels.map(r => '<div class="reel">' + r + '</div>').join('') + '</div>';
-  if (tab !== 'home') h = tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? profileSection() : '';
+  if (tab !== 'home') h = tab === 'slot' ? slotSection() : tab === 'log' ? paramSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? profileSection() : '';
   if (tab === 'log') h += '<h2>Журнал</h2><ul class="log">' + S.log.map(l => '<li>' + l + '</li>').join('') + '</ul>';
   h += '<details><summary>Как это работает</summary><p>Предприятие живёт само: один игровой месяц равен реальному часу. Деньги, люди, узлы и доверие инстанций убывают всё время, а со временем убывают быстрее. Внимание копится по единице в полчаса, до пяти. Каждое действие чинит одно и ломает другое. Когда вас нет, решения принимаются без вас и обычно хуже. Раздел «Эволюция техники» даёт постоянные плюсы, но требует содержания, а в новых поколениях прячется зависимость от импорта, которая ударит при ограничениях. Если не развиваться, техника отстанет от эпохи. «Контракты» заменяют внимание обязательствами: они работают без вас, но штрафуют за срыв. Побеждать нечем: вопрос в том, как долго продержитесь.</p></details>';
   if (S.report && !S.dead) {

@@ -64,6 +64,29 @@ export function poverty(S) {
   S.ap -= 1; S.app = Math.max(0, S.app - 10); S.favor = Math.max(0, S.favor - 6);
   say(S, 'Показали бедность: ведро под течью, инженер в ватнике. Аппетит −10, инстанции −6.'); return true;
 }
+export const SPIN_TICKS = 24, SPIN_MAX = 20;
+// Испытательный борт и накопление прокрутов. Старые сохранения получают поля здесь.
+export function slot(S) {
+  if (!S.tb) { S.tb = { no: 1, flights: 0, hull: 100, log: [] }; S.spins = 1; S.spinT = S.t; }
+  while (S.t - S.spinT >= SPIN_TICKS) { S.spinT += SPIN_TICKS; S.spins = Math.min(SPIN_MAX, S.spins + 1); }
+  return S.tb;
+}
+export function spin(S) {
+  const b = slot(S); if (S.dead || S.spins < 1) return false;
+  S.spins--; S.money -= Math.round(3 * ep(month(S)).cost);
+  const p = S.proj.p, lost = S.lost || 0; flight(S); b.flights++; S.app += 1;
+  const d = S.proj.p - p, red = S.reels[0] === S.reels[1] && RED.includes(S.reels[0]);
+  b.hull = Math.max(0, b.hull - (red ? 35 : d < 0 ? 20 : d < 4 ? 8 : 3));
+  b.log.unshift([b.no, b.flights, red ? 'красный отказ' : d < 0 ? 'тяжёлый отказ' : d < 4 ? 'замечания' : 'чисто']); b.log = b.log.slice(0, 6);
+  if ((S.lost || 0) > lost || b.hull <= 0) { say(S, 'Испытательный борт №' + b.no + ' списан. Выкатываем №' + (b.no + 1) + '.'); S.tb = { no: b.no + 1, flights: 0, hull: 100, log: b.log }; }
+  clampAll(S); if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
+  return true;
+}
+function remember(S) {
+  const s = score(S);
+  (S.hist = S.hist || []).push([S.money, S.people, S.parts, S.favor, S.app, temp(S) * 10, s.sv, s.eff, S.imp].map(Math.round));
+  S.hist = S.hist.slice(-14);
+}
 const RED = ['Критический перевес', 'Помпаж двигателя', 'Двойной отказ резерва'];
 
 export const FAILS = [['Отказ радиовысотомера',1],['Помпаж двигателя',2],['Программный сбой',1],['Отказ СДУ',3],['Отказ насоса',1],['Разгерметизация',3],['Отказ генератора',2],['Ложный пожар двигателя',1],['Критический перевес',2],['Двойной отказ резерва',3]];
@@ -309,7 +332,8 @@ function tick(S, away) {
   const mo = month(S), h = hardOf(mo), k = 1, d = drift(S), e = ep(mo);
   S.t++;
   const app0 = S.app, T = temp(S);
-  if (S.t % 6 === 0) gain(S, 2);
+  if (S.t % 6 === 0) { gain(S, 2); remember(S); }
+  slot(S);
   if (S.t % AP_TICKS === 0) S.ap = Math.min(AP_MAX, S.ap + (S.jail ? .5 : 1));
   // производство: упирается в самое слабое звено
   const m = mods(S);
