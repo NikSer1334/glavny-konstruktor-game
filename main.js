@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, MAX_ACTIVE } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
 const KEY = 'gk_tama_v1';
@@ -31,7 +31,7 @@ function saveName() {
   if (!v) { document.getElementById('nm').focus(); return; }
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
 }
-Object.assign(window, { doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -66,33 +66,59 @@ function factory(S) {
 }
 
 // ---------- Техника и контракты ----------
+const PARTS = [
+  ['Дюралюминий, клёпаная конструкция', 'Новые сплавы, крупные фрезерованные панели', 'Крыло из углепластика', 'Свои волокно и связующее для крыла'],
+  ['ТРДД Д-30КУ (Ту-154М, Ил-62М), ПС-90А (Ил-96, Ту-204)', 'Доработанный ПС-90А2: надёжнее, проще в обслуживании', 'ПД-14 для МС-21', 'ПД-8 для SJ-100, ПД-35 большой тяги (в разработке)'],
+  ['Стрелочные приборы, пульт бортинженера', 'Дисплеи вместо «будильников», экипаж без бортинженера', 'Общие вычислители и сеть вместо отдельных блоков', 'Свои вычислители, дисплеи и программы'],
+  ['Плазы, шаблоны, деревянные макеты', 'Фрезеровка по программе', '3D-модель и виртуальные испытания', 'Роботы сверлят и клепают']
+];
+const year = at => 1991 + Math.floor(at / 12);
+function ribbon() {
+  const mo = month(S), x = at => 86 + Math.min(1, at / 432) * 264;
+  let g = [1991, 1998, 2008, 2014, 2022].map(y => '<text x="' + x((y - 1991) * 12) + '" y="10">' + y + '</text>').join('');
+  BRANCHES.forEach((B, i) => {
+    const y = 30 + i * 24;
+    g += '<text class="n" x="0" y="' + (y + 4) + '">' + B.n.split(' ')[0] + '</text><path d="M86 ' + y + 'H350"/>'
+      + B.gens.map((q, k) => '<circle class="' + (k <= S.tech[i] ? 'got' : q.at <= mo ? 'open' : '') + '" cx="' + x(q.at) + '" cy="' + y + '" r="6"/>').join('');
+  });
+  return '<div class="card"><svg class="ribbon" viewBox="0 0 360 112">' + g + '<path class="now" d="M' + x(mo) + ' 16V112"/></svg><div class="weak">Закрашено: освоено. Жёлтое: доступно. Пустое: ещё не время. Красная черта: сегодня.</div></div>';
+}
 function techSection() {
   const m = mods(S), mo = month(S);
-  let h = '<h2>Эволюция техники</h2><div class="weak">Отставание от эпохи: ' + m.obs + (m.obs ? ' (цена самолёта ×' + m.price.toFixed(2) + ')' : '') + '. Содержание техники: −' + (m.upkeep * 144).toFixed(1) + ' млрд в сутки. Зависимость от импорта: ' + Math.round(S.imp) + '%' + (ep(mo).sanc > 0 && S.imp > 30 ? ', под ограничениями это больно' : '') + '.</div>';
+  let h = '<h2>Лента времени</h2>' + ribbon() + '<div class="weak">Отставание от эпохи: ' + m.obs + '. Содержание: −' + (m.upkeep * 144).toFixed(1) + ' млрд в сутки. Импорт: ' + Math.round(S.imp) + '%.</div>';
   BRANCHES.forEach((B, i) => {
-    const cur = B.gens[S.tech[i]], nx = nextGen(S, i), here = S.research && S.research.b === i;
-    h += '<div class="card"><div class="t"><b>' + B.n + '</b><span class="weak">поколение ' + S.tech[i] + ' из ' + (B.gens.length - 1) + '</span></div><div class="weak">Сейчас: ' + cur.n + (S.tech[i] ? ' (' + B.bonus + ')' : '') + '</div>';
-    if (here) h += '<div class="bar"><i style="width:' + (100 - S.research.left / S.research.tot * 100) + '%"></i></div><div class="weak">Изучаем «' + B.gens[S.tech[i] + 1].n + '»: осталось около ' + Math.ceil(S.research.left / 6) + ' ч при полных силах, людей мало — дольше.</div>';
-    else if (!nx) h += '<div class="weak">Вершина ветки.</div>';
-    else if (nx.at > mo) h += '<div class="weak">«' + nx.n + '» откроется в ' + (1991 + Math.floor(nx.at / 12)) + ' году.</div>';
-    else { const cost = genCost(S, nx); h += '<button class="ac alt" style="margin-top:6px" onclick="doResearch(' + i + ')"' + (busy || S.dead || S.ap < 1 || S.research || S.money < cost ? ' disabled' : '') + '><b>Изучить «' + nx.n + '»</b><span>−' + cost + ' млрд, около ' + Math.round(nx.T / 6) + ' ч. ' + B.bonus + '. Импорт ' + (nx.imp >= 0 ? '+' : '') + nx.imp + '.' + (S.research ? ' Сначала закончите другое изучение.' : '') + '</span></button>'; }
+    h += '<h2>' + B.n + '</h2><div class="weak">Каждое поколение: ' + B.bonus + '</div><div class="chain">';
+    B.gens.forEach((g, k) => {
+      const got = k <= S.tech[i], next = k === S.tech[i] + 1, here = next && S.research && S.research.b === i;
+      h += '<div class="card node' + (got ? ' got' : '') + '"><div class="t"><b>' + g.n + '</b><span class="weak">' + year(g.at) + '</span></div><div class="weak">' + PARTS[i][k] + '</div>'
+        + (k ? '<div class="price">' + g.cost + ' млрд в базовых ценах · ' + Math.round(g.T / 6) + ' ч · импорт ' + (g.imp > 0 ? '+' : '') + g.imp + '</div>' : '');
+      if (here) h += '<div class="bar"><i style="width:' + (100 - S.research.left / S.research.tot * 100) + '%"></i></div><div class="weak">Изучаем: ещё около ' + Math.ceil(S.research.left / 6) + ' ч</div>';
+      else if (next && g.at <= mo) { const cost = genCost(S, g); h += '<button class="ac alt" onclick="doResearch(' + i + ')"' + (busy || S.dead || S.ap < 1 || S.research || S.money < cost ? ' disabled' : '') + '><b>Перейти: −' + cost + ' млрд</b></button>'; }
+      else h += '<div class="weak">' + (got ? '✓ освоено' : g.at > mo ? '🔒 с ' + year(g.at) + ' года' : 'сначала предыдущее поколение') + '</div>';
+      h += '</div>';
+    });
     h += '</div>';
   });
   return h;
 }
+
 function contractCard(c) {
-  const need = contractNeed(S, c), full = activeContracts(S).length >= MAX_ACTIVE;
-  const title = c.kind === 'sell' ? 'Поставка самолётов' : c.kind === 'aft' ? 'Сервис и запчасти' : 'Поставка узлов вам';
+  const need = contractNeed(S, c), full = activeContracts(S).filter(x => x.kind === c.kind).length >= LIMIT[c.kind];
+  const title = c.kind === 'mod' ? 'Модернизация борта' : c.kind === 'sell' ? 'Поставка самолётов' : c.kind === 'aft' ? 'Сервис и запчасти' : 'Поставка узлов вам';
   let body;
-  if (c.kind === 'sell') body = 'Поставить ' + c.n + ' самолёт(а): ' + c.per + ' млрд за каждый, аванс ' + c.adv + ' млрд. ' + (c.taken ? 'Осталось поставить ' + c.left + ', срок около ' + Math.ceil(c.dl / 6) + ' ч.' : 'Срок около ' + Math.round(c.dl / 6) + ' ч, за срыв штраф ' + c.pen + ' млрд.');
+  if (c.kind === 'mod') body = 'Узлов при старте: ' + c.q + ', оплата по готовности ' + c.pay + ' млрд. ' + (c.taken ? 'Работы около ' + Math.ceil(c.work / 6) + ' ч, до срока ' + Math.ceil(c.dl / 6) + ' ч.' : 'Работы от ' + Math.ceil(c.work / 6) + ' ч, за срыв штраф ' + c.pen + ' млрд.');
+  else if (c.kind === 'sell') body = 'Поставить ' + c.n + ' самолёт(а): ' + c.per + ' млрд за каждый, аванс ' + c.adv + ' млрд. ' + (c.taken ? 'Осталось поставить ' + c.left + ', срок около ' + Math.ceil(c.dl / 6) + ' ч.' : 'Срок около ' + Math.round(c.dl / 6) + ' ч, за срыв штраф ' + c.pen + ' млрд.');
   else if (c.kind === 'aft') body = 'Раз в 6 часов отдаёте ' + c.q + ' узлов и получаете ' + c.pay + ' млрд. ' + (c.taken ? 'Осталось поставок: ' + c.left + (c.miss ? ', пропусков ' + c.miss + ' из 3' : '') + '.' : c.left + ' поставок. Три пропуска расторгают договор, штраф ' + c.pen + ' млрд.');
   else body = 'Раз в 6 часов привозят ' + c.q + ' узлов за ' + c.c + ' млрд. ' + (c.taken ? 'Осталось поставок: ' + c.left + (c.miss ? ', сорвано ' + c.miss : '') + '.' : c.left + ' поставок. Поставщик может сорвать отгрузку, особенно под ограничениями.');
   return '<div class="card"><div class="t"><b>' + title + ': ' + c.cust + '</b>' + (c.taken ? '<span class="tag">в работе</span>' : '<span class="weak">ещё ' + Math.ceil(c.ttl / 6) + ' ч</span>') + '</div><div class="weak">' + body + '</div>'
-    + (c.taken ? '' : '<button class="ac alt" style="margin-top:6px" onclick="doTake(\'' + c.id + '\')"' + (busy || S.dead || S.ap < 1 || full || need ? ' disabled' : '') + '><b>Принять</b><span>' + (need || (full ? 'Уже ' + MAX_ACTIVE + ' контракта в работе.' : 'Стоит единицу внимания.')) + '</span></button>') + '</div>';
+    + (c.taken ? '' : '<button class="ac alt" style="margin-top:6px" onclick="doTake(\'' + c.id + '\')"' + (busy || S.dead || S.ap < 1 || full || need ? ' disabled' : '') + '><b>Принять</b><span>' + (need || (full ? 'Лимит по этому виду выбран.' : 'Стоит единицу внимания.')) + '</span></button>') + '</div>';
 }
+const KINDS = [['buy', 'Комплектующие на завод'], ['sell', 'Поставка техники'], ['mod', 'Модернизация'], ['aft', 'Послепродажное обслуживание']];
 function contractsSection() {
-  return '<h2>Контракты на поставку</h2><div class="weak">В работе ' + activeContracts(S).length + ' из ' + MAX_ACTIVE + '. Контракт работает, пока вас нет, но за срыв штрафует.</div>'
-    + activeContracts(S).map(contractCard).join('') + S.contracts.filter(c => !c.taken).map(contractCard).join('');
+  return '<h2>Контракты</h2><div class="weak">Работают, пока вас нет, за срыв штрафуют. Новые предложения появляются раз в час.</div>' + KINDS.map(([k, n]) => {
+    const list = S.contracts.filter(c => c.kind === k).sort((a, b) => b.taken - a.taken);
+    return '<h2>' + n + ' · ' + list.filter(c => c.taken).length + '/' + LIMIT[k] + '</h2>' + (list.map(contractCard).join('') || '<div class="weak">Предложений пока нет.</div>');
+  }).join('');
 }
 
 // ---------- Экран ----------
@@ -124,7 +150,14 @@ function slotSection() {
     + '<button class="lever" onclick="doSpin()"' + (busy || S.dead || S.spins < 1 ? ' disabled' : '') + '>Дёргать: лётные испытания! −' + Math.round(3 * ep(month(S)).cost) + ' млрд</button>'
     + '<div class="sub2">Накоплено прокрутов: <b>' + S.spins + '</b> из ' + SPIN_MAX + '. ' + (S.spins >= SPIN_MAX ? 'Запас полон, новые сгорают.' : 'Следующий через ' + Math.floor(mins / 60) + ' ч ' + mins % 60 + ' мин.') + '</div></div>'
     + '<div class="card"><div class="t"><b>Испытательный борт №' + b.no + '</b><span class="weak">' + S.proj.n + '</span></div><div class="weak">Полётов: ' + b.flights + '. Ресурс борта: ' + b.hull + '%</div><div class="bar"><i style="width:' + b.hull + '%"></i></div></div>'
+    + '<h2>Испытательные полёты</h2><div class="weak">1 внимание за полёт. Никто не гарантирует, что самолёт не сядет в поле.</div>'
+    + FLIGHTS.map((f, i) => '<button class="ac alt fl" onclick="doFlight(' + i + ')"' + (busy || S.dead || S.ap < 1 || S.money < flightCost(S, i) || S.parts < f.parts ? ' disabled' : '') + '><b>' + f.n + ': проект +' + f.p + '%</b><span>−' + flightCost(S, i) + ' млрд' + (f.parts ? ', узлы −' + f.parts : '') + '. Риск сесть в поле: ' + Math.round(fieldRisk(S, i) * 100) + '%</span></button>').join('')
     + '<h2>Полётный лист</h2>' + (b.log.length ? b.log.map(l => '<div class="card row"><span>Борт №' + l[0] + ', полёт ' + l[1] + '</span><b>' + l[2] + '</b></div>').join('') : '<div class="weak">Борт ещё не летал.</div>');
+}
+function doFlight(i) {
+  advance(S, Date.now()); const r = testFlight(S, i); if (!r) return render();
+  touch(S, Date.now()); save(); buzz(r === 'field' ? 'heavy' : 'light'); render();
+  if (r === 'field') { modal('<h3>🌾 Посадка в поле</h3><p>' + esc(S.log.find(l => l.includes('поле')) || '') + '</p><button class="ac" onclick="closeModal()"><b>Вытаскивать трактором</b></button>'); }
 }
 function doSpin() {
   if (busy) return; advance(S, Date.now()); if (!spin(S)) return render();
@@ -153,8 +186,10 @@ function paramSection() {
   return '<h2>Параметры и их история</h2>' + PARAMS.map(([n, i, d]) => {
     const k = i === 5 ? .1 : 1, v = H.map(h => h[i]).concat(Math.round(now[i])), max = Math.max(1, ...v), diff = v.length > 1 ? (v[v.length - 1] - v[v.length - 2]) * k : 0;
     const f = x => i === 5 ? (x * k).toFixed(1) : x;
-    return '<details class="card" ' + (opened.has(i) ? 'open ' : '') + 'ontoggle="toggleP(' + i + ',this.open)"><summary><b>' + n + ': ' + f(v[v.length - 1]) + '</b><span class="spark">' + v.map(x => '<i style="height:' + Math.max(8, x / max * 100) + '%"></i>').join('') + '</span></summary><div>' + d + '</div>'
-      + '<div class="weak">С прошлой отметки: ' + (diff > 0 ? '+' : '') + (i === 5 ? diff.toFixed(1) : diff) + '. По месяцам: ' + v.map(f).join(' → ') + '</div></details>';
+    const min = Math.min(...v), span = Math.max(1, Math.max(...v) - min), px = j => 4 + (v.length > 1 ? j / (v.length - 1) : 0) * 312, py = x => 74 - (x - min) / span * 60;
+    const chart = '<svg class="chart" viewBox="0 0 320 92"><path class="grid" d="M4 14H316M4 74H316"/><polyline points="' + v.map((x, j) => px(j) + ',' + py(x)).join(' ') + '"/>' + v.map((x, j) => '<circle cx="' + px(j) + '" cy="' + py(x) + '" r="2.5"/>').join('') + '<text x="4" y="11">макс. ' + f(Math.max(...v)) + '</text><text x="4" y="88">мин. ' + f(min) + '</text><text x="316" y="88" text-anchor="end">сейчас</text></svg>';
+    return '<details class="card" ' + (opened.has(i) ? 'open ' : '') + 'ontoggle="toggleP(' + i + ',this.open)"><summary><b>' + n + ': ' + f(v[v.length - 1]) + '</b><span class="spark">' + v.map(x => '<i style="height:' + Math.max(8, x / max * 100) + '%"></i>').join('') + '</span></summary>' + chart + '<div>' + d + '</div>'
+      + '<div class="weak">С прошлой отметки: ' + (diff > 0 ? '+' : '') + (i === 5 ? diff.toFixed(1) : diff) + '</div></details>';
   }).join('');
 }
 function profileSection() {

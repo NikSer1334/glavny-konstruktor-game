@@ -94,3 +94,9 @@ nav em{position:absolute;top:3px;right:22%;background:var(--red);color:#fff;font
 .lever{width:100%;padding:14px;margin-top:10px;border:0;border-radius:12px;background:#d93a2b;color:#fff;font:700 17px var(--f)}.lever:disabled{opacity:.45}
 summary{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;list-style:none}
 .spark{display:flex;align-items:flex-end;gap:2px;height:22px}.spark i{width:4px;background:var(--ink)}
+.ribbon{width:100%}.ribbon text{font-size:10px;fill:var(--soft);text-anchor:middle}.ribbon text.n{text-anchor:start;fill:var(--ink)}
+.ribbon path{stroke:var(--line);stroke-width:2;fill:none}.ribbon path.now{stroke:var(--red)}
+.ribbon circle{fill:var(--card);stroke:var(--ink);stroke-width:2}.ribbon circle.got{fill:var(--ink)}.ribbon circle.open{fill:#f0b429}
+.chain{border-left:3px solid var(--line);padding-left:10px;margin:6px 0 0 6px}.node{margin:8px 0}.node.got{border-color:var(--ink);box-shadow:inset 5px 0 var(--ink)}
+.price{font-size:13px;font-weight:700;margin:4px 0}.fl{width:100%;margin-top:6px}
+.chart{width:100%;margin:6px 0}.chart polyline{fill:none;stroke:var(--ink);stroke-width:2}.chart circle{fill:var(--ink)}.chart path{stroke:var(--line);stroke-dasharray:3 4}.chart text{font-size:10px;fill:var(--soft)}

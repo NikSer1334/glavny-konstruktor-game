@@ -87,6 +87,27 @@ function remember(S) {
   (S.hist = S.hist || []).push([S.money, S.people, S.parts, S.favor, S.app, temp(S) * 10, s.sv, s.eff, S.imp].map(Math.round));
   S.hist = S.hist.slice(-14);
 }
+export const FLIGHTS = [
+  { n: 'Рулёжки и подлёты', c: 2, parts: 0, p: 2, risk: .03 },
+  { n: 'Полёт по программе', c: 6, parts: 2, p: 5, risk: .10 },
+  { n: 'Предельные режимы', c: 12, parts: 5, p: 11, risk: .24 }
+];
+export const flightCost = (S, i) => Math.round(FLIGHTS[i].c * ep(month(S)).cost);
+export const fieldRisk = (S, i) => Math.min(.7, FLIGHTS[i].risk * temp(S) * (1 + .3 * mods(S).obs + S.imp / 200) * (2 - slot(S).hull / 100));
+export function testFlight(S, i) {
+  const f = FLIGHTS[i], b = slot(S), cost = flightCost(S, i);
+  if (!f || S.dead || S.ap < 1 || S.money < cost || S.parts < f.parts) return false;
+  const risk = fieldRisk(S, i), field = nxt(S) < risk, soft = buffered(S) ? 3 : 1;
+  S.ap -= 1; S.money -= cost; S.parts -= f.parts; S.app += 1; b.flights++;
+  if (field) {
+    b.hull -= 50; S.money -= 15 / soft; S.parts -= 8 / soft; S.favor -= 5 / soft; S.proj.p -= 8 / soft; gain(S, 1);
+    say(S, 'Борт №' + b.no + ' сел в поле (' + f.n.toLowerCase() + '). Коровы не пострадали, бюджет пострадал.');
+  } else { S.proj.p += f.p; b.hull -= i * 3 + 1; if (i === 2) gain(S, 8); say(S, 'Борт №' + b.no + ': ' + f.n.toLowerCase() + ' пройдены, проект +' + f.p + '%.'); }
+  b.log.unshift([b.no, b.flights, field ? 'сел в поле' : f.n.toLowerCase()]); b.log = b.log.slice(0, 6);
+  if (b.hull <= 0) { S.lost = (S.lost || 0) + 1; say(S, 'Борт №' + b.no + ' списан. Выкатываем следующий.'); S.tb = { no: b.no + 1, flights: 0, hull: 100, log: b.log }; }
+  clampAll(S); if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
+  return field ? 'field' : 'ok';
+}
 const RED = ['Критический перевес', 'Помпаж двигателя', 'Двойной отказ резерва'];
 
 export const FAILS = [['Отказ радиовысотомера',1],['Помпаж двигателя',2],['Программный сбой',1],['Отказ СДУ',3],['Отказ насоса',1],['Разгерметизация',3],['Отказ генератора',2],['Ложный пожар двигателя',1],['Критический перевес',2],['Двойной отказ резерва',3]];
@@ -166,22 +187,25 @@ function finishResearch(S) {
 // sell — поставить заказчику N самолётов к сроку (аванс, премия к цене, штраф за срыв).
 // aft — сервис и запчасти: раз в 6 часов отдаёте узлы за деньги.
 // buy — поставщик раз в 6 часов привозит узлы по твёрдой цене, но может сорвать (особенно под ограничениями).
-export const MAX_ACTIVE = 3, CONTRACT_PERIOD = 36;
+export const LIMIT = { buy: 5, sell: 3, mod: 2, aft: 4 }, MAX_ACTIVE = 14, CONTRACT_PERIOD = 36;
 const CUST = [['Аэрофлот','Региональная авиакомпания','Минтранс'], ['Региональная авиакомпания','Грузовой перевозчик','Администрация области'], ['Авиакомпания с долгами','Государственный заказчик','Лизинговая контора'], ['Аэрофлот','Региональная авиакомпания','Лизинговая компания'], ['Аэрофлот','Лизинговая компания','Региональная авиакомпания'], ['Аэрофлот','ГТЛК','Региональная авиакомпания'], ['Аэрофлот','ГТЛК','Государственный заказчик'], ['Аэрофлот','ГТЛК','Спецзаказчик'], ['Аэрофлот','ГТЛК','Региональный перевозчик']];
 const SUPP = ['Смежный завод', 'Приборный завод', 'Металлургический комбинат'];
-function genContract(S) {
-  const mo = month(S), e = ep(mo), ci = epI(mo), m = mods(S), r = rnd(S, 100);
+function genContract(S, kind) {
+  const mo = month(S), e = ep(mo), ci = epI(mo), m = mods(S), r = kind ? { sell: 0, aft: 40, buy: 70, mod: 100 }[kind] : rnd(S, 100);
   const o = { id: 'c' + Math.floor(nxt(S) * 1e6).toString(36), taken: false, ttl: 24, miss: 0 };
   if (r < 40) { o.kind = 'sell'; o.cust = CUST[ci][rnd(S, 3)]; o.n = 1 + rnd(S, 2); o.per = Math.round(S.proj.price * e.inc * m.price * (1.25 + nxt(S) * .3)); o.adv = Math.round(o.per * o.n * .25); o.dl = Math.round(o.n * S.proj.T * (1.05 + nxt(S) * .45)); o.pen = o.adv + 10; o.left = o.n; }
   else if (r < 70) { o.kind = 'aft'; o.cust = CUST[ci][rnd(S, 3)]; o.q = 4 + rnd(S, 3); o.pay = Math.round(o.q * 1.4); o.left = 8 + rnd(S, 5); o.pen = 12; }
+  else if (r >= 100) { o.kind = 'mod'; o.cust = CUST[ci][rnd(S, 3)]; o.q = 15 + rnd(S, 11); o.work = 36 + rnd(S, 37); o.dl = o.work * 3; o.pay = Math.round(o.q * 2.4 * e.inc); o.pen = 14; }
   else { o.kind = 'buy'; o.cust = e.sanc > 0 && rnd(S, 2) ? 'Параллельный поставщик' : SUPP[rnd(S, 3)]; o.q = 8 + rnd(S, 5); o.c = Math.round(o.q * .5); o.left = 6 + rnd(S, 5); }
   return o;
 }
 export const activeContracts = S => S.contracts.filter(c => c.taken);
-export const contractNeed = (S, c) => c.kind === 'aft' ? (S.parts >= 10 ? '' : 'нужен запас узлов от 10') : c.kind === 'buy' ? (S.money >= 2 * c.c ? '' : 'не хватает денег') : '';
+export const contractNeed = (S, c) => c.kind === 'aft' ? (S.parts >= 10 ? '' : 'нужен запас узлов от 10') : c.kind === 'mod' ? (S.parts >= c.q ? '' : 'нужно узлов: ' + c.q) : c.kind === 'buy' ? (S.money >= 2 * c.c ? '' : 'не хватает денег') : '';
 export function takeContract(S, id) {
-  const c = S.contracts.find(x => x.id === id); if (!c || c.taken || S.dead || S.ap < 1 || activeContracts(S).length >= MAX_ACTIVE || contractNeed(S, c)) return false;
-  S.ap -= 1; c.taken = true; c.ttl = 999;
+  const c = S.contracts.find(x => x.id === id); if (!c || c.taken || S.dead || S.ap < 1 || activeContracts(S).filter(x => x.kind === c.kind).length >= LIMIT[c.kind] || contractNeed(S, c)) return false;
+  S.ap -= 1; if (c.kind === 'sell') c.dl += activeContracts(S).filter(x => x.kind === 'sell').reduce((a, x) => a + x.left, 0) * S.proj.T;
+  c.taken = true; c.ttl = 999;
+  if (c.kind === 'mod') { S.parts -= c.q; say(S, 'Модернизация для «' + c.cust + '»: узлы −' + c.q + '.'); return true; }
   if (c.kind === 'sell') { S.money += c.adv; say(S, 'Контракт: «' + c.cust + '», ' + c.n + ' самолёт(а), аванс +' + c.adv + ' млрд, срок около ' + Math.round(c.dl / 6) + ' ч.'); }
   else say(S, 'Контракт: «' + c.cust + '», ' + (c.kind === 'aft' ? 'сервис и запчасти' : 'поставка узлов вам') + ', ' + c.left + ' поставок раз в 6 часов.');
   return true;
@@ -190,7 +214,12 @@ function contractsTick(S, e) {
   const gone = [];
   for (const c of S.contracts) {
     if (!c.taken) { c.ttl--; if (c.ttl <= 0) gone.push(c); continue; }
-    if (c.kind === 'sell') { c.dl--; if (c.dl <= 0) { S.money -= c.pen; S.favor -= 6; gone.push(c); say(S, 'Срыв контракта «' + c.cust + '»: поставлено ' + (c.n - c.left) + ' из ' + c.n + '. Штраф −' + c.pen + ' млрд, инстанции −6.'); } }
+    if (c.kind === 'mod') {
+      c.work -= clamp(S.people / 100, .3, 1); c.dl--;
+      if (c.work <= 0) { S.money += c.pay; S.favor += 5; gain(S, 20); gone.push(c); say(S, 'Борт «' + c.cust + '» модернизирован: +' + c.pay + ' млрд, инстанции +5.'); }
+      else if (c.dl <= 0) { S.money -= c.pen; S.favor -= 6; gone.push(c); say(S, 'Сорвана модернизация для «' + c.cust + '». Штраф −' + c.pen + ' млрд.'); }
+    }
+    else if (c.kind === 'sell') { c.dl--; if (c.dl <= 0) { S.money -= c.pen; S.favor -= 6; gone.push(c); say(S, 'Срыв контракта «' + c.cust + '»: поставлено ' + (c.n - c.left) + ' из ' + c.n + '. Штраф −' + c.pen + ' млрд, инстанции −6.'); } }
     else if (S.t % CONTRACT_PERIOD === 0) {
       if (c.kind === 'aft') {
         if (S.parts >= c.q) { S.parts -= c.q; S.money += c.pay; }
@@ -204,7 +233,8 @@ function contractsTick(S, e) {
     }
   }
   if (gone.length) S.contracts = S.contracts.filter(c => !gone.includes(c));
-  if (S.t % 12 === 0 && S.contracts.filter(c => !c.taken).length < 3 && nxt(S) < .7) S.contracts.push(genContract(S));
+  // по каждому виду всегда есть предложение, пока не достигнут лимит
+  if (S.t % 6 === 0) for (const k in LIMIT) { const same = S.contracts.filter(c => c.kind === k); if (same.filter(c => c.taken).length < LIMIT[k] && !same.some(c => !c.taken)) S.contracts.push(genContract(S, k)); }
 }
 
 // ---------- Действия игрока (стоят единицу внимания) ----------

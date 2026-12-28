@@ -10,13 +10,14 @@ export function initPlatform() {
 }
 export const getInitData = () => (tg && tg.initData) || '';
 export const buzz = t => { try { tg.HapticFeedback.impactOccurred(t || 'light'); } catch (e) {} };
+const parts = key => [key, key + '_1', key + '_2'];
 export function loadSave(key) {
   return new Promise(res => {
     const local = () => { try { return localStorage.getItem(key); } catch (e) { return null; } };
-    if (tg && tg.CloudStorage) { try { tg.CloudStorage.getItem(key, (e, v) => res(v || local())); } catch (e) { res(local()); } } else res(local());
+    if (tg && tg.CloudStorage) { try { tg.CloudStorage.getItems(parts(key), (e, v) => res((v && parts(key).map(k => v[k] || '').join('')) || local())); } catch (e) { res(local()); } } else res(local());
   });
 }
 export function writeSave(key, json) {
   try { localStorage.setItem(key, json); } catch (e) {}
-  try { tg && tg.CloudStorage && tg.CloudStorage.setItem(key, json); } catch (e) {}
+  try { tg && tg.CloudStorage && parts(key).forEach((k, i) => tg.CloudStorage.setItem(k, json.slice(i * 4000, (i + 1) * 4000))); } catch (e) {}
 }
