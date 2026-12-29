@@ -1,6 +1,7 @@
 import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
 import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
+import { openAdmin } from './admin.js';
 
 const KEY = 'gk_tama_v1';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -33,7 +34,7 @@ function saveName() {
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render(); loadTop();
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
-Object.assign(window, { doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -220,7 +221,7 @@ function paramSection() {
 let page = 'news';
 const unread = () => NEWS.length && (me.read || 0) < NEWS[0].id;
 function setPage(p) { page = p; if (p === 'top') loadTop(); render(); }
-let top = null, topNote = '';
+let top = null, topNote = '', isAdmin = false;
 async function loadTop() {
   if (!SERVER) return void (topNote = 'Сервер рейтинга ещё не подключён.');
   if (!getInitData()) return void (topNote = 'Рейтинг работает только внутри Telegram.');
@@ -230,6 +231,7 @@ async function loadTop() {
     const r = await fetch(SERVER + '/rating', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), name: me.name, ref: me.by, built: careerBuilt(), days: Math.max(rec.bestDays, S.t / 144), progress: score(S).progress }) });
     if (!r.ok) throw new Error(r.status);
     top = await r.json(); topNote = ''; reward(top.refs);
+    if (top.admin) { isAdmin = true; render(); }
   } catch (e) { topNote = 'Не удалось связаться с сервером (' + e.message + '). Откройте игру заново.'; }
   if (tab === 'news') render();
 }
@@ -325,7 +327,8 @@ function profileSection() {
   const next = RANKS.find(r => careerBuilt() < r[0]);
   return '<h2>' + esc(me.name || 'Без имени') + '</h2><div class="weak">' + rank() + (next ? '. До звания «' + next[1] + '» самолётов: ' + (next[0] - careerBuilt()) : '') + '</div>'
     + row('В профессии с', me.since ? new Date(me.since).toLocaleDateString('ru-RU') : '—') + row('Сдано за карьеру', careerBuilt()) + row('Возраст предприятия', fmtAge(S.t / 6))
-    + row('Поколений техники', S.tech.reduce((a, b) => a + b, 0)) + row('Крахов', rec.runs) + row('Лучший срок', rec.bestDays.toFixed(1) + ' сут') + row('Сроков под стражей', me.terms)
+    + row('Поколений техники', S.tech.reduce((a, b) => a + b, 0)) + row('Крахов', rec.runs) + row('Лучший срок', rec.bestDays.toFixed(1) + ' сут') + row('Сроков под стражей', me.terms) + row('Ваш Telegram ID', tgUser() || '—')
+    + (isAdmin ? '<button class="ac" onclick="openAdmin()"><b>Панель администратора</b></button>' : '')
     + notifyCard() + refCard() + nightCard() + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
 }
 const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Сводка'], ['news', '📰', 'Газета']];
