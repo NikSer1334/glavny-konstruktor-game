@@ -27,3 +27,7 @@ export function share(url, text) {
   const u = 'https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text);
   try { tg.openTelegramLink(u); } catch (e) { window.open(u); }
 }
+export function tgName() {
+  const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+  return !u ? '' : u.username ? '@' + u.username : u.first_name || '';
+}

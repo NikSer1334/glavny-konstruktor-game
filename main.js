@@ -1,6 +1,6 @@
 import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
-import { NEWS, RULES, BOT } from './news.js';
-import { tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
+import { NEWS, RULES, BOT, SERVER } from './news.js';
+import { tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
 const KEY = 'gk_tama_v1';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -25,15 +25,15 @@ function modal(html) {
 }
 function closeModal() { const d = document.getElementById('modal'); if (d) d.remove(); }
 function askName() {
-  modal('<h3>Как зовут конструктора?</h3><input id="nm" maxlength="24" placeholder="Имя и фамилия" autocomplete="off" value="' + esc(me.name) + '"><button class="ac" onclick="saveName()"><b>Принять должность</b></button>');
+  modal('<h3>Как зовут конструктора?</h3><input id="nm" maxlength="33" placeholder="Имя и фамилия" autocomplete="off" value="' + esc(me.name) + '"><button class="ac" onclick="saveName()"><b>Принять должность</b></button>');
 }
 function saveName() {
-  const v = document.getElementById('nm').value.trim().slice(0, 24);
+  const v = document.getElementById('nm').value.trim().slice(0, 33);
   if (!v) { document.getElementById('nm').focus(); return; }
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
-Object.assign(window, { invite, thank, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -219,11 +219,26 @@ function paramSection() {
 }
 let page = 'news';
 const unread = () => NEWS.length && (me.read || 0) < NEWS[0].id;
-function setPage(p) { page = p; render(); }
+function setPage(p) { page = p; if (p === 'top') loadTop(); render(); }
+let top = null, topNote = '';
+async function loadTop() {
+  if (!SERVER) return void (topNote = 'Сервер рейтинга ещё не подключён.');
+  if (!getInitData()) return void (topNote = 'Рейтинг работает только внутри Telegram.');
+  if (!me.name) return;
+  topNote = 'Загружаем…';
+  try {
+    const r = await fetch(SERVER + '/rating', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), name: me.name, ref: me.by, built: careerBuilt(), days: Math.max(rec.bestDays, S.t / 144), progress: score(S).progress }) });
+    if (!r.ok) throw new Error(r.status);
+    top = await r.json(); topNote = ''; reward(top.refs);
+  } catch (e) { topNote = 'Не удалось связаться с сервером (' + e.message + '). Откройте игру заново.'; }
+  if (tab === 'news') render();
+}
+const topSection = () => (topNote ? '<div class="weak">' + topNote + '</div>' : '') + (top ? '<div class="card"><b>Ваше место: ' + top.place + '</b><div class="weak">Сначала по сданным самолётам, потом по лучшему сроку жизни КБ.</div></div>'
+  + top.top.map((r, i) => '<div class="card row' + (r.me ? ' mine' : '') + '"><span>' + (i + 1) + '. ' + esc(r.name) + '</span><b>✈ ' + r.built + ' · ' + r.days.toFixed(1) + ' сут</b></div>').join('') : '');
 function paperSection() {
   if (unread()) { me.read = NEWS[0].id; save(); }
   const sw = (p, n) => '<button class="' + (page === p ? 'on' : '') + '" onclick="setPage(\'' + p + '\')">' + n + '</button>';
-  return '<div class="sw">' + sw('news', 'Газета') + sw('rules', 'Правила') + '</div>' + (page === 'news'
+  return '<div class="sw">' + sw('news', 'Газета') + sw('rules', 'Правила') + sw('top', 'Рейтинг') + '</div>' + (page === 'top' ? topSection() : page === 'news'
     ? '<div class="paper"><h2>Заводской гудок</h2>' + NEWS.map(n => '<article><small>' + n.date + '</small><h3>' + n.title + '</h3><p>' + n.text + '</p></article>').join('') + '</div>'
     : RULES.map((r, i) => '<details class="card rule" ' + (opened.has(100 + i) ? 'open ' : '') + 'ontoggle="toggleP(' + (100 + i) + ',this.open)"><summary><b>' + r[0] + '</b><span>▾</span></summary>' + r[1] + '</details>').join(''));
 }
@@ -232,30 +247,27 @@ const hh = utc => String((utc + tz() + 48) % 24).padStart(2, '0') + ':00';
 const nightText = start => 'с ' + hh(start) + ' до ' + hh(start + 8) + ' по вашему времени';
 // ---------- Приглашения. Без сервера, на честном слове ----------
 const REF_MAX = 10;
-const sign = (a, b) => { let h = 2166136261; for (const c of a + ':' + b) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h.toString(36); };
 const link = p => 'https://t.me/' + BOT + '?startapp=' + p;
 function applyStart(isNew) {
   const [kind, a, b] = startParam().split('_'), my = String(tgUser()); if (!tgUser() || !a || a === my) return;
   if (kind === 'ref' && isNew && !me.by) {
     me.by = a; S.money += 20; S.parts = Math.min(100, S.parts + 10); S.ap = AP_MAX;
     notice('Подъёмные по приглашению', '+20 млрд, +10 узлов и полный запас внимания.');
-  } else if (kind === 'thx' && b === sign(my, a)) {
-    me.refs = me.refs || [];
-    if (me.refs.includes(a)) return;
-    if (me.refs.length >= REF_MAX) return notice('Приглашения', 'Бонус уже получен за ' + REF_MAX + ' друзей, это предел.');
-    me.refs.push(a); slot(S); S.money += 15; S.spins = Math.min(SPIN_MAX, S.spins + 1);
-    notice('Друг вышел на работу', '+15 млрд и прокрут слота.');
   }
   save();
 }
 let pending = null;
 const notice = (t, x) => { pending = '<h3>' + t + '</h3><p>' + x + '</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>'; };
 function invite() { share(link('ref_' + tgUser()), 'Приходи строить самолёты в «Главный конструктор». Новичку подъёмные: 20 млрд и узлы.'); }
-function thank() { share(link('thx_' + tgUser() + '_' + sign(me.by, String(tgUser()))), 'Я вышел на работу по твоему приглашению. Открой ссылку и забери бонус.'); }
 function refCard() {
   if (!BOT || !tgUser()) return '<div class="card"><b>Пригласить друга</b><div class="weak">Работает внутри Telegram, когда настроено имя бота.</div></div>';
-  return '<div class="card"><b>Пригласить друга</b><div class="weak">Другу: 20 млрд и 10 узлов. Вам за каждого: 15 млрд и прокрут, когда друг пришлёт ответную ссылку. Получено: ' + (me.refs || []).length + ' из ' + REF_MAX + '.</div><button class="ac" onclick="invite()"><b>Отправить приглашение</b></button>'
-    + (me.by ? '<button class="ac alt" style="margin-top:6px" onclick="thank()"' + (S.t < 36 ? ' disabled' : '') + '><b>Отправить ответную ссылку пригласившему</b>' + (S.t < 36 ? '<span>Откроется после 6 часов работы предприятия.</span>' : '') + '</button>' : '') + '</div>';
+  return '<div class="card"><b>Пригласить друга</b><div class="weak">Другу: 20 млрд и 10 узлов. Вам за каждого: 15 млрд и прокрут, начисляются сами, когда друг впервые зайдёт. Получено: ' + paid() + ' из ' + REF_MAX + '.</div><button class="ac" onclick="invite()"><b>Отправить приглашение</b></button></div>';
+}
+const paid = () => me.paid == null ? (me.refs || []).length : me.paid;
+function reward(n) {
+  n = Math.min(REF_MAX, n || 0); const k = n - paid(); if (k <= 0 || S.dead) return;
+  slot(S); S.money += 15 * k; S.spins = Math.min(SPIN_MAX, S.spins + k); me.paid = n; save(); render();
+  modal('<h3>Друзья вышли на работу: ' + k + '</h3><p>+' + 15 * k + ' млрд и прокруты слота.</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>');
 }
 function nightCard() {
   const now = Date.now(), cur = nightStart(S, now), pend = S.nsNext != null && now < S.nsAt, chosen = pend ? S.nsNext : cur;
@@ -325,7 +337,12 @@ try { const o = JSON.parse(raw); if (o && o.v === VERSION && o.S) { S = o.S; rec
 if (!S) S = newEnterprise(newSeed(), Date.now());
 advance(S, Date.now()); noteDeath(); save(); render();
 applyStart(!raw); render();
+loadTop();
+// Имя берём из Telegram, спрашиваем только если взять неоткуда.
+let greet = false;
+if (!me.name && tgName()) { me.name = tgName().slice(0, 33); me.since = me.since || Date.now(); save(); render(); greet = true; }
 if (!me.name) askName();
 if (pending) { const p = pending; if (me.name) modal(p); else window.afterName = p; }
+else if (greet) modal('<h3>Добро пожаловать, ' + esc(me.name) + '!</h3><p>Имя конструктора взято из Telegram. Изменить его можно в любой момент: нажмите на имя в шапке, затем «Изменить имя».</p><button class="ac" onclick="closeModal()"><b>Принять должность</b></button><button class="nw" onclick="askName()">Изменить сейчас</button>');
 setInterval(loop, 1000);
 document.addEventListener('visibilitychange', loop);
