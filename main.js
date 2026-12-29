@@ -33,7 +33,7 @@ function saveName() {
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render(); loadTop();
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
-Object.assign(window, { doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -276,6 +276,7 @@ function schedule() {
   // сколько реального времени пройдёт за k игровых тиков (в выходные завод стоит)
   const after = k => { let t = S.tickAt; for (let i = 0; i < k && i < 2000; ) { t += TICK_MS; if (!isNight(t, start)) i++; } return t; };
   const add = (t, text) => { if (t > now + 6e5) list.push({ at: awake(t), text }); };
+  if (me.testAt > now) list.push({ at: me.testAt, text: '🔧 Проверка связи: уведомления КБ работают.' }); // без учёта выходных
   if (S.dead) return list;
   if (S.ap < AP_MAX) add(S.tickAt + (AP_TICKS - wall(S) % AP_TICKS) * TICK_MS, '⚡ Выдали единицы внимания. Директор снова в силах.');
   add(S.tickAt + (SPIN_TICKS * (SPIN_MAX - S.spins)) * TICK_MS, '🎰 Накопилось 20 прокрутов, новые сгорают.');
@@ -299,11 +300,20 @@ function syncNotes(delay = 4000) {
   if (delay) syncTimer = setTimeout(post, delay); else post(); // при сворачивании таймер может не успеть
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') syncNotes(0); });
+async function doTest() {
+  me.testAt = Date.now() + 6e4; save();
+  const say = (t, x) => modal('<h3>' + t + '</h3><p>' + x + '</p><button class="ac" onclick="closeModal()"><b>Понятно</b></button>');
+  try {
+    const r = await fetch(SERVER + '/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), items: schedule() }) });
+    if (!r.ok) throw new Error(r.status);
+    say('Проверка поставлена в очередь', 'Сразу закройте игру и не открывайте 11 минут. Сообщение придёт от бота через 1–11 минут.');
+  } catch (e) { say('Сервер не принял', 'Ошибка: ' + e.message); }
+}
 function doNotify() {
   if (me.notify) { me.notify = false; save(); return render(); }
   askWrite(ok => { me.notify = !!ok; save(); render(); });
 }
-const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Внимание, прокруты, техника, арест, горящие контракты и кончающиеся ресурсы. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button></div>';
+const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Внимание, прокруты, техника, арест, горящие контракты и кончающиеся ресурсы. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button>' + (me.notify ? '<button class="nw" onclick="doTest()">Проверить уведомление</button>' : '') + '</div>';
 function nightCard() {
   const now = Date.now(), cur = nightStart(S, now), pend = S.nsNext != null && now < S.nsAt, chosen = pend ? S.nsNext : cur;
   return '<div class="card"><b>🌙 Заводские выходные</b><div class="weak">Сейчас ' + nightText(cur) + '.' + (pend ? ' Новые часы (' + nightText(S.nsNext) + ') заработают через ' + Math.ceil((S.nsAt - now) / 36e5) + ' ч.' : ' Изменение заработает через сутки.') + '</div>'
