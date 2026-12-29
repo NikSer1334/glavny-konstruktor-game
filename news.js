@@ -1,6 +1,6 @@
 // Газета «Заводской гудок». Новое объявление добавляйте ПЕРВЫМ и давайте ему новый id.
 // Имя бота без @, например gk_konstruktor_bot. Нужно для приглашений.
-export const BOT = '';
+export const BOT = 'Glavnykonstruktor_bot';
 
 // Адрес сервера рейтинга, например https://gk-rating.ваш-поддомен.workers.dev (без / в конце).
 export const SERVER = 'https://gk-rating.nsdaerospatiale.workers.dev';
