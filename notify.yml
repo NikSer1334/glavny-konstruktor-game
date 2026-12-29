@@ -7,7 +7,7 @@ on:
         description: Текст объявления
         required: true
   schedule:
-    - cron: '0 9 1 1 *'   # 1 января, 09:00 UTC (12:00 МСК)
+    - cron: '0 9 1 1 *'
 
 jobs:
   send:
@@ -26,7 +26,6 @@ jobs:
           fi
           ME=$(curl -sS --fail "https://api.telegram.org/bot${BOT_TOKEN}/getMe")
           LINK="https://t.me/$(echo "$ME" | jq -r .result.username)"
-          # Если в BotFather включён Main Mini App, ссылка открывает игру сразу
           if [ "$(echo "$ME" | jq -r .result.has_main_web_app)" = "true" ]; then LINK="${LINK}?startapp"; fi
           BUTTON=$(jq -nc --arg u "$LINK" '{inline_keyboard:[[{text:"✈️ Играть",url:$u}]]}')
           curl -sS --fail-with-body "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
