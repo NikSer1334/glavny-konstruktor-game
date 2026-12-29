@@ -30,7 +30,7 @@ function askName() {
 function saveName() {
   const v = document.getElementById('nm').value.trim().slice(0, 33);
   if (!v) { document.getElementById('nm').focus(); return; }
-  me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
+  me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render(); loadTop();
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 Object.assign(window, { doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
@@ -293,9 +293,10 @@ let syncTimer = 0;
 function syncNotes(delay = 4000) {
   if (!SERVER || !getInitData() || me.notify == null) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => {
+  const post = () => {
     fetch(SERVER + '/notify', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), items: me.notify ? schedule() : [] }) }).catch(() => {});
-  }, delay);
+  };
+  if (delay) syncTimer = setTimeout(post, delay); else post(); // при сворачивании таймер может не успеть
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') syncNotes(0); });
 function doNotify() {
@@ -371,12 +372,12 @@ try { const o = JSON.parse(raw); if (o && o.v === VERSION && o.S) { S = o.S; rec
 if (!S) S = newEnterprise(newSeed(), Date.now());
 advance(S, Date.now()); noteDeath(); save(); render();
 applyStart(!raw); render();
-loadTop();
 syncNotes();
 // Имя берём из Telegram, спрашиваем только если взять неоткуда.
 let greet = false;
 if (!me.name && tgName()) { me.name = tgName().slice(0, 33); me.since = me.since || Date.now(); save(); render(); greet = true; }
 if (!me.name) askName();
+loadTop(); // после имени: без него запрос не уходит и приглашение не засчитывается
 if (pending) { const p = pending; if (me.name) modal(p); else window.afterName = p; }
 else if (greet) modal('<h3>Добро пожаловать, ' + esc(me.name) + '!</h3><p>Имя конструктора взято из Telegram. Изменить его можно в любой момент: нажмите на имя в шапке, затем «Изменить имя».</p><button class="ac" onclick="closeModal()"><b>Принять должность</b></button><button class="nw" onclick="askName()">Изменить сейчас</button>');
 setInterval(loop, 1000);
