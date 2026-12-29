@@ -1,6 +1,6 @@
 import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
-import { NEWS, RULES } from './news.js';
-import { initPlatform, buzz, loadSave, writeSave } from './platform.js';
+import { NEWS, RULES, BOT } from './news.js';
+import { tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
 const KEY = 'gk_tama_v1';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -31,8 +31,9 @@ function saveName() {
   const v = document.getElementById('nm').value.trim().slice(0, 24);
   if (!v) { document.getElementById('nm').focus(); return; }
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
+  if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
-Object.assign(window, { doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { invite, thank, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -229,6 +230,33 @@ function paperSection() {
 const tz = () => Math.round(-new Date().getTimezoneOffset() / 60);
 const hh = utc => String((utc + tz() + 48) % 24).padStart(2, '0') + ':00';
 const nightText = start => 'с ' + hh(start) + ' до ' + hh(start + 8) + ' по вашему времени';
+// ---------- Приглашения. Без сервера, на честном слове ----------
+const REF_MAX = 10;
+const sign = (a, b) => { let h = 2166136261; for (const c of a + ':' + b) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h.toString(36); };
+const link = p => 'https://t.me/' + BOT + '?startapp=' + p;
+function applyStart(isNew) {
+  const [kind, a, b] = startParam().split('_'), my = String(tgUser()); if (!tgUser() || !a || a === my) return;
+  if (kind === 'ref' && isNew && !me.by) {
+    me.by = a; S.money += 20; S.parts = Math.min(100, S.parts + 10); S.ap = AP_MAX;
+    notice('Подъёмные по приглашению', '+20 млрд, +10 узлов и полный запас внимания.');
+  } else if (kind === 'thx' && b === sign(my, a)) {
+    me.refs = me.refs || [];
+    if (me.refs.includes(a)) return;
+    if (me.refs.length >= REF_MAX) return notice('Приглашения', 'Бонус уже получен за ' + REF_MAX + ' друзей, это предел.');
+    me.refs.push(a); slot(S); S.money += 15; S.spins = Math.min(SPIN_MAX, S.spins + 1);
+    notice('Друг вышел на работу', '+15 млрд и прокрут слота.');
+  }
+  save();
+}
+let pending = null;
+const notice = (t, x) => { pending = '<h3>' + t + '</h3><p>' + x + '</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>'; };
+function invite() { share(link('ref_' + tgUser()), 'Приходи строить самолёты в «Главный конструктор». Новичку подъёмные: 20 млрд и узлы.'); }
+function thank() { share(link('thx_' + tgUser() + '_' + sign(me.by, String(tgUser()))), 'Я вышел на работу по твоему приглашению. Открой ссылку и забери бонус.'); }
+function refCard() {
+  if (!BOT || !tgUser()) return '<div class="card"><b>Пригласить друга</b><div class="weak">Работает внутри Telegram, когда настроено имя бота.</div></div>';
+  return '<div class="card"><b>Пригласить друга</b><div class="weak">Другу: 20 млрд и 10 узлов. Вам за каждого: 15 млрд и прокрут, когда друг пришлёт ответную ссылку. Получено: ' + (me.refs || []).length + ' из ' + REF_MAX + '.</div><button class="ac" onclick="invite()"><b>Отправить приглашение</b></button>'
+    + (me.by ? '<button class="ac alt" style="margin-top:6px" onclick="thank()"' + (S.t < 36 ? ' disabled' : '') + '><b>Отправить ответную ссылку пригласившему</b>' + (S.t < 36 ? '<span>Откроется после 6 часов работы предприятия.</span>' : '') + '</button>' : '') + '</div>';
+}
 function nightCard() {
   const now = Date.now(), cur = nightStart(S, now), pend = S.nsNext != null && now < S.nsAt, chosen = pend ? S.nsNext : cur;
   return '<div class="card"><b>🌙 Заводские выходные</b><div class="weak">Сейчас ' + nightText(cur) + '.' + (pend ? ' Новые часы (' + nightText(S.nsNext) + ') заработают через ' + Math.ceil((S.nsAt - now) / 36e5) + ' ч.' : ' Изменение заработает через сутки.') + '</div>'
@@ -241,7 +269,7 @@ function profileSection() {
   return '<h2>' + esc(me.name || 'Без имени') + '</h2><div class="weak">' + rank() + (next ? '. До звания «' + next[1] + '» самолётов: ' + (next[0] - careerBuilt()) : '') + '</div>'
     + row('В профессии с', me.since ? new Date(me.since).toLocaleDateString('ru-RU') : '—') + row('Сдано за карьеру', careerBuilt()) + row('Возраст предприятия', fmtAge(S.t / 6))
     + row('Поколений техники', S.tech.reduce((a, b) => a + b, 0)) + row('Крахов', rec.runs) + row('Лучший срок', rec.bestDays.toFixed(1) + ' сут') + row('Сроков под стражей', me.terms)
-    + nightCard() + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
+    + refCard() + nightCard() + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
 }
 const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Сводка'], ['news', '📰', 'Газета']];
 let tab = 'home';
@@ -296,6 +324,8 @@ const raw = await loadSave(KEY);
 try { const o = JSON.parse(raw); if (o && o.v === VERSION && o.S) { S = o.S; rec = o.rec || rec; me = Object.assign(me, o.me); } } catch (e) {}
 if (!S) S = newEnterprise(newSeed(), Date.now());
 advance(S, Date.now()); noteDeath(); save(); render();
+applyStart(!raw); render();
 if (!me.name) askName();
+if (pending) { const p = pending; if (me.name) modal(p); else window.afterName = p; }
 setInterval(loop, 1000);
 document.addEventListener('visibilitychange', loop);

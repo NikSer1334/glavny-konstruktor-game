@@ -21,3 +21,9 @@ export function writeSave(key, json) {
   try { localStorage.setItem(key, json); } catch (e) {}
   try { tg && tg.CloudStorage && parts(key).forEach((k, i) => tg.CloudStorage.setItem(k, json.slice(i * 4000, (i + 1) * 4000))); } catch (e) {}
 }
+export const tgUser = () => (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || 0;
+export const startParam = () => (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
+export function share(url, text) {
+  const u = 'https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text);
+  try { tg.openTelegramLink(u); } catch (e) { window.open(u); }
+}
