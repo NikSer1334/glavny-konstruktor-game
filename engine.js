@@ -6,7 +6,7 @@ export const VERSION = 2;
 export const TICK_MS = 10 * 60 * 1000;      // длина тика
 export const MAX_AWAY = 216;                 // сколько тиков догоняем после долгого отсутствия (36 часов)
 export const PRESENT_MS = 10 * 60 * 1000;    // сколько после последнего касания считаем, что игрок рядом
-export const AP_MAX = 5, AP_TICKS = 3;       // внимание: до 5 единиц, +1 каждые 30 минут
+export const AP_MAX = 5, AP_TICKS = 24;      // внимание: выдаётся каждые 4 часа
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function nxt(S) { S.r = (S.r + 0x6D2B79F5) >>> 0; let t = S.r; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 const rnd = (S, n) => Math.floor(nxt(S) * n);
@@ -60,6 +60,7 @@ export function score(S) {
   return { sv, eff, progress: Math.round((sv + eff) / 2) };
 }
 export function poverty(S) {
+  if (S.off) return false;
   if (S.dead || S.ap < 1 || S.app <= 0) return false;
   S.ap -= 1; S.app = Math.max(0, S.app - 10); S.favor = Math.max(0, S.favor - 6);
   say(S, 'Показали бедность: ведро под течью, инженер в ватнике. Аппетит −10, инстанции −6.'); return true;
@@ -67,11 +68,12 @@ export function poverty(S) {
 export const SPIN_TICKS = 24, SPIN_MAX = 20;
 // Испытательный борт и накопление прокрутов. Старые сохранения получают поля здесь.
 export function slot(S) {
-  if (!S.tb) { S.tb = { no: 1, flights: 0, hull: 100, log: [] }; S.spins = 1; S.spinT = S.t; }
-  while (S.t - S.spinT >= SPIN_TICKS) { S.spinT += SPIN_TICKS; S.spins = Math.min(SPIN_MAX, S.spins + 1); }
+  if (!S.tb) { S.tb = { no: 1, flights: 0, hull: 100, log: [] }; S.spins = 1; S.spinT = wall(S); }
+  while (wall(S) - S.spinT >= SPIN_TICKS) { S.spinT += SPIN_TICKS; S.spins = Math.min(SPIN_MAX, S.spins + 1); }
   return S.tb;
 }
 export function spin(S) {
+  if (S.off) return false;
   const b = slot(S); if (S.dead || S.spins < 1) return false;
   S.spins--; S.money -= Math.round(3 * ep(month(S)).cost);
   const p = S.proj.p, lost = S.lost || 0; flight(S); b.flights++; S.app += 1;
@@ -95,6 +97,7 @@ export const FLIGHTS = [
 export const flightCost = (S, i) => Math.round(FLIGHTS[i].c * ep(month(S)).cost);
 export const fieldRisk = (S, i) => Math.min(.7, FLIGHTS[i].risk * temp(S) * (1 + .3 * mods(S).obs + S.imp / 200) * (2 - slot(S).hull / 100));
 export function testFlight(S, i) {
+  if (S.off) return false;
   const f = FLIGHTS[i], b = slot(S), cost = flightCost(S, i);
   if (!f || S.dead || S.ap < 1 || S.money < cost || S.parts < f.parts) return false;
   const risk = fieldRisk(S, i), field = nxt(S) < risk, soft = buffered(S) ? 3 : 1;
@@ -173,6 +176,7 @@ export function mods(S) {
 export const nextGen = (S, b) => BRANCHES[b].gens[S.tech[b] + 1] || null;
 export const genCost = (S, g) => Math.round(g.cost * ep(month(S)).cost);
 export function startResearch(S, b) {
+  if (S.off) return false;
   const g = BRANCHES[b] && nextGen(S, b); if (!g || S.dead || S.ap < 1 || S.research || g.at > month(S) || S.money < genCost(S, g)) return false;
   S.ap -= 1; S.money -= genCost(S, g); S.research = { b, left: g.T, tot: g.T };
   say(S, 'Начали изучать «' + g.n + '»: ' + BRANCHES[b].n + '. Около ' + Math.round(g.T / 6) + ' ч при полных силах.'); return true;
@@ -192,7 +196,7 @@ const CUST = [['Аэрофлот','Региональная авиакомпан
 const SUPP = ['Смежный завод', 'Приборный завод', 'Металлургический комбинат'];
 function genContract(S, kind) {
   const mo = month(S), e = ep(mo), ci = epI(mo), m = mods(S), r = kind ? { sell: 0, aft: 40, buy: 70, mod: 100 }[kind] : rnd(S, 100);
-  const o = { id: 'c' + Math.floor(nxt(S) * 1e6).toString(36), taken: false, ttl: 24, miss: 0 };
+  const o = { id: 'c' + Math.floor(nxt(S) * 1e6).toString(36), taken: false, ttl: 144, day: 1, miss: 0 };
   if (r < 40) { o.kind = 'sell'; o.cust = CUST[ci][rnd(S, 3)]; o.n = 1 + rnd(S, 2); o.per = Math.round(S.proj.price * e.inc * m.price * (1.25 + nxt(S) * .3)); o.adv = Math.round(o.per * o.n * .25); o.dl = Math.round(o.n * S.proj.T * (1.05 + nxt(S) * .45)); o.pen = o.adv + 10; o.left = o.n; }
   else if (r < 70) { o.kind = 'aft'; o.cust = CUST[ci][rnd(S, 3)]; o.q = 4 + rnd(S, 3); o.pay = Math.round(o.q * 1.4); o.left = 8 + rnd(S, 5); o.pen = 12; }
   else if (r >= 100) { o.kind = 'mod'; o.cust = CUST[ci][rnd(S, 3)]; o.q = 15 + rnd(S, 11); o.work = 36 + rnd(S, 37); o.dl = o.work * 3; o.pay = Math.round(o.q * 2.4 * e.inc); o.pen = 14; }
@@ -202,6 +206,7 @@ function genContract(S, kind) {
 export const activeContracts = S => S.contracts.filter(c => c.taken);
 export const contractNeed = (S, c) => c.kind === 'aft' ? (S.parts >= 10 ? '' : 'нужен запас узлов от 10') : c.kind === 'mod' ? (S.parts >= c.q ? '' : 'нужно узлов: ' + c.q) : c.kind === 'buy' ? (S.money >= 2 * c.c ? '' : 'не хватает денег') : '';
 export function takeContract(S, id) {
+  if (S.off) return false;
   const c = S.contracts.find(x => x.id === id); if (!c || c.taken || S.dead || S.ap < 1 || activeContracts(S).filter(x => x.kind === c.kind).length >= LIMIT[c.kind] || contractNeed(S, c)) return false;
   S.ap -= 1; if (c.kind === 'sell') c.dl += activeContracts(S).filter(x => x.kind === 'sell').reduce((a, x) => a + x.left, 0) * S.proj.T;
   c.taken = true; c.ttl = 999;
@@ -212,6 +217,7 @@ export function takeContract(S, id) {
 }
 export const cancelFine = c => c.kind === 'buy' ? 2 * c.c : c.pen;
 export function cancelContract(S, id) {
+  if (S.off) return false;
   const c = S.contracts.find(x => x.id === id); if (!c || !c.taken || S.dead) return false;
   S.money -= cancelFine(c); S.favor -= 4; S.contracts = S.contracts.filter(x => x !== c); clampAll(S);
   if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
@@ -220,7 +226,7 @@ export function cancelContract(S, id) {
 function contractsTick(S, e) {
   const gone = [];
   for (const c of S.contracts) {
-    if (!c.taken) { c.ttl--; if (c.ttl <= 0) gone.push(c); continue; }
+    if (!c.taken) { if (!c.day) { c.day = 1; c.ttl = 144; } c.ttl--; if (c.ttl <= 0) gone.push(c); continue; }
     if (c.kind === 'mod') {
       c.work -= clamp(S.people / 100, .3, 1); c.dl--;
       if (c.work <= 0) { S.money += c.pay; S.favor += 5; gain(S, 20); gone.push(c); say(S, 'Борт «' + c.cust + '» модернизирован: +' + c.pay + ' млрд, инстанции +5.'); }
@@ -288,6 +294,7 @@ function flight(S) {
   else { S.proj.p -= 4; S.money -= 10; say(S, '[плохо] ' + n + 'тяжёлый отказ. −4%, −10 млрд.'); if (rnd(S, 4) === 0) { S.lost = (S.lost || 0) + 1; gain(S, 1); S.proj.p -= 12; S.money -= 25; say(S, '[абсурд] Посадка в поле. Опытный образец потерян: −12%, −25 млрд.'); } }
 }
 export function act(S, k) {
+  if (S.off) return false;
   const a = ACT[k]; if (!a || S.dead || S.ap < 1) return false;
   if (k === 'gig' && S.jail) { say(S, 'Из-под стражи халтуру не возьмёшь.'); return false; }
   S.ap -= 1; S.money -= Math.round(a.c * ep(month(S)).cost);
@@ -300,7 +307,7 @@ export function act(S, k) {
 const sit = S => {
   const a = ARTS[rnd(S, ARTS.length)], m = a.lo + rnd(S, a.hi - a.lo + 1);
   S.jail = { a: S.t >= 72 * 6 ? a.a : 'УК РСФСР: ' + a.o, tot: m * 6, left: m * 6, thr: a.thr, tried: false, months: m };
-  S.people -= 10; S.favor -= 15; say(S, 'Вы сели. ' + S.jail.a + ': ' + fmtM(m) + ' (около ' + m + ' ч реального времени). Внимание копится вдвое медленнее, халтура закрыта.');
+  S.people -= 10; S.favor -= 15; say(S, 'Вы сели. ' + S.jail.a + ': ' + fmtM(m) + ' (около ' + m + ' ч реального времени). Внимания выдают меньше, халтура закрыта.');
 };
 export const EVDEF = {
   check: { t: 'Проверка', d: 'Комиссия нашла перерасход и странные траты. Чистого выхода нет.', def: 1, ch: [
@@ -333,6 +340,7 @@ const EV_POOL = ['order', 'supplier', 'engineer', 'ministry', 'grant'];
 export const EV_TICKS = 6;
 function openEvent(S, id) { S.ev = { id, ttl: EV_TICKS, f: {} }; say(S, 'Зовут: ' + EVDEF[id].t + '. На решение около часа.'); }
 export function choose(S, i) {
+  if (S.off) return false;
   if (!S.ev || S.dead) return false; const d = EVDEF[S.ev.id], c = d.ch[i];
   if (!c || !c.need(S)) return false;
   const isCheck = S.ev.id === 'check', scape = /коз/i.test(c.l);
@@ -348,6 +356,7 @@ function expire(S) {
 export const UDO_TICKS = 144;
 export const udoWait = S => S.jail && S.jail.triedAt != null ? Math.max(0, S.jail.triedAt + UDO_TICKS - S.t) : 0;
 export function udo(S) {
+  if (S.off) return false;
   const j = S.jail; if (!j || S.ap < 1 || udoWait(S) || S.dead) return false;
   if ((j.tot - j.left) * j.thr < j.tot) { say(S, 'Рано: УДО возможно после отбытия 1/' + j.thr + ' срока.'); return false; }
   S.ap -= 1; S.money -= 10; j.triedAt = S.t;
@@ -355,6 +364,7 @@ export function udo(S) {
   clampAll(S); return true;
 }
 export function jailBribe(S) {
+  if (S.off) return false;
   const j = S.jail; if (!j || S.ap < 1 || S.dead) return false;
   S.ap -= 1; S.money -= 40; S.app += 10;
   if (nxt(S) < .35) { S.jail = null; say(S, 'Вопрос о досрочном выходе решён за 40 млрд. Вы на свободе.'); } else { j.left += 72; say(S, 'Взятка за выход не сработала: добавили ещё 12 месяцев.'); }
@@ -367,13 +377,22 @@ export function drift(S) {   // ожидаемое изменение за ти�
   const mo = month(S), e = ep(mo), h = hardOf(mo), m = mods(S), hit = e.sanc * (.3 + S.imp / 50);   // чем больше импорта в технике, тем больнее ограничения
   return { money: -((.10 + .05 * e.cost) * h + m.upkeep), people: -(e.leak / 100) * h * m.peopleUse, parts: -((e.dec + 6 * hit) / 100) * h * m.partsUse, favor: -(.02 + (S.app > 60 ? .03 : 0)) * h };
 }
+// Заводские выходные: 8 часов подряд. Начало (час UTC) выбирает игрок, по умолчанию 23:00 по Москве.
+export const NIGHT_H = 8;
+export const nightStart = (S, ms) => S.nsNext != null && ms >= S.nsAt ? S.nsNext : S.ns == null ? 20 : S.ns;
+export const isNight = (ms, start = 20) => (Math.floor(ms / 36e5) - start + 48) % 24 < NIGHT_H;
+// Новые часы действуют через сутки, чтобы нельзя было замораживать завод по желанию.
+export function setNight(S, start, now) { S.ns = nightStart(S, now); S.nsNext = start; S.nsAt = now + 864e5; }
+export const wall = S => S.w == null ? S.t : S.w;
 function tick(S, away) {
+  S.w = wall(S) + 1;
+  if (isNight(S.tickAt, nightStart(S, S.tickAt))) { if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX; return; }
   const mo = month(S), h = hardOf(mo), k = 1, d = drift(S), e = ep(mo);
   S.t++;
   const app0 = S.app, T = temp(S);
   if (S.t % 6 === 0) { gain(S, 2); remember(S); }
   slot(S);
-  if (S.t % AP_TICKS === 0) S.ap = Math.min(AP_MAX, S.ap + (S.jail ? .5 : 1));
+  if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX;
   // производство: упирается в самое слабое звено
   const m = mods(S);
   S.proj.p += 100 / S.proj.T * Q(S) * m.speed;
@@ -406,6 +425,7 @@ function tick(S, away) {
 export function touch(S, now) { S.seen = now; }
 // Догоняет время до момента now. Возвращает, сколько тиков прошло. Если игрока долго не было, собирает отчёт «пока вас не было».
 export function advance(S, now) {
+  S.off = isNight(now, nightStart(S, now));
   if (S.dead) return 0;
   let n = Math.floor((now - S.tickAt) / TICK_MS); if (n <= 0) return 0;
   let skipped = 0; if (n > MAX_AWAY) { skipped = n - MAX_AWAY; S.tickAt += skipped * TICK_MS; n = MAX_AWAY; }

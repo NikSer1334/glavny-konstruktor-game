@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES } from './news.js';
 import { initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
@@ -32,7 +32,7 @@ function saveName() {
   if (!v) { document.getElementById('nm').focus(); return; }
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
 }
-Object.assign(window, { openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -47,7 +47,7 @@ const doBribeOut = () => { if (!busy && jailBribe(S)) { save(); render(); } };
 const doResearch = b => { if (!busy && startResearch(S, b)) { buzz(); save(); render(); } };
 const doTake = id => { if (!busy && takeContract(S, id)) { buzz(); save(); render(); } };
 const closeReport = () => { S.report = null; save(); render(); };
-function restart() { if (!S.dead && !confirm('Предприятие живое. Закрыть его и начать новое?')) return; if (!S.recorded) me.total += S.built; S = newEnterprise(newSeed(), Date.now()); save(); render(); }
+function restart() { if (!S.dead && !confirm('Предприятие живое. Закрыть его и начать новое?')) return; if (!S.recorded) me.total += S.built; const ns = nightStart(S, Date.now()); S = newEnterprise(newSeed(), Date.now()); S.ns = ns; save(); render(); }
 Object.assign(window, { doAct, doChoose, doUdo, doBribeOut, doResearch, doTake, closeReport, restart });
 
 // ---------- Картинка предприятия ----------
@@ -149,7 +149,7 @@ function planCard() {
 }
 function doPoor() { advance(S, Date.now()); if (poverty(S)) buzz(); touch(S, Date.now()); save(); render(); }
 function slotSection() {
-  const b = slot(S), mins = (SPIN_TICKS - (S.t - S.spinT)) * 10;
+  const b = slot(S), mins = (SPIN_TICKS - (wall(S) - S.spinT)) * 10;
   return '<div class="cab"><h2>Ёбаный рандом</h2><div class="sub2">побеждают простейшие</div>'
     + '<div class="rl">' + S.reels.map(r => '<div class="reel">' + r + '</div>').join('') + '</div>'
     + '<button class="lever" onclick="doSpin()"' + (busy || S.dead || S.spins < 1 ? ' disabled' : '') + '>Дёргать: лётные испытания! −' + Math.round(3 * ep(month(S)).cost) + ' млрд</button>'
@@ -226,13 +226,22 @@ function paperSection() {
     ? '<div class="paper"><h2>Заводской гудок</h2>' + NEWS.map(n => '<article><small>' + n.date + '</small><h3>' + n.title + '</h3><p>' + n.text + '</p></article>').join('') + '</div>'
     : RULES.map((r, i) => '<details class="card rule" ' + (opened.has(100 + i) ? 'open ' : '') + 'ontoggle="toggleP(' + (100 + i) + ',this.open)"><summary><b>' + r[0] + '</b><span>▾</span></summary>' + r[1] + '</details>').join(''));
 }
+const tz = () => Math.round(-new Date().getTimezoneOffset() / 60);
+const hh = utc => String((utc + tz() + 48) % 24).padStart(2, '0') + ':00';
+const nightText = start => 'с ' + hh(start) + ' до ' + hh(start + 8) + ' по вашему времени';
+function nightCard() {
+  const now = Date.now(), cur = nightStart(S, now), pend = S.nsNext != null && now < S.nsAt, chosen = pend ? S.nsNext : cur;
+  return '<div class="card"><b>🌙 Заводские выходные</b><div class="weak">Сейчас ' + nightText(cur) + '.' + (pend ? ' Новые часы (' + nightText(S.nsNext) + ') заработают через ' + Math.ceil((S.nsAt - now) / 36e5) + ' ч.' : ' Изменение заработает через сутки.') + '</div>'
+    + '<label>Начало: <select onchange="doNight(+this.value)">' + Array.from({ length: 24 }, (_, h) => { const u = (h - tz() + 48) % 24; return '<option value="' + u + '"' + (u === chosen ? ' selected' : '') + '>' + String(h).padStart(2, '0') + ':00</option>'; }).join('') + '</select></label></div>';
+}
+function doNight(u) { advance(S, Date.now()); setNight(S, u, Date.now()); save(); render(); }
 function profileSection() {
   const row = (k, v) => '<div class="card row"><span class="weak">' + k + '</span><b>' + v + '</b></div>';
   const next = RANKS.find(r => careerBuilt() < r[0]);
   return '<h2>' + esc(me.name || 'Без имени') + '</h2><div class="weak">' + rank() + (next ? '. До звания «' + next[1] + '» самолётов: ' + (next[0] - careerBuilt()) : '') + '</div>'
     + row('В профессии с', me.since ? new Date(me.since).toLocaleDateString('ru-RU') : '—') + row('Сдано за карьеру', careerBuilt()) + row('Возраст предприятия', fmtAge(S.t / 6))
     + row('Поколений техники', S.tech.reduce((a, b) => a + b, 0)) + row('Крахов', rec.runs) + row('Лучший срок', rec.bestDays.toFixed(1) + ' сут') + row('Сроков под стражей', me.terms)
-    + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
+    + nightCard() + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
 }
 const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Сводка'], ['news', '📰', 'Газета']];
 let tab = 'home';
@@ -240,7 +249,8 @@ function go(t) { tab = t; render(); window.scrollTo(0, 0); }
 const navBar = () => '<nav>' + TABS.map(t => '<button class="' + (tab === t[0] ? 'on' : '') + '" onclick="go(\'' + t[0] + '\')"><span>' + t[1] + '</span>' + t[2] + ((t[0] === 'home' && (S.ev || S.jail)) || (t[0] === 'news' && unread()) ? '<em>!</em>' : '') + '</button>').join('') + '</nav>';
 function render() {
   const now = Date.now(), o = odds(S), e = ep(month(S)), locked = busy || S.dead || S.ap < 1;
-  let h = planCard();
+  document.body.classList.toggle('off', !!S.off);
+  let h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b><div>Завод стоит ' + nightText(nightStart(S, Date.now())) + ': ничего не тратится и не горит, действия закрыты.</div></div>' : '') + planCard();
   h += '<div class="card"><div class="t"><span class="mood">' + mood(S) + '</span><span class="weak">' + S.proj.n + ', ' + S.proj.kb + ': ' + Math.floor(S.proj.p) + '%</span></div>' + factory(S) + '<div class="bar"><i style="width:' + S.proj.p + '%"></i></div></div>';
   if (S.ev) {
     const d = EVDEF[S.ev.id];
@@ -253,12 +263,12 @@ function render() {
       + '<button class="ac alt" style="margin-top:6px" onclick="doUdo()"' + (locked || !canUdo ? ' disabled' : '') + '><b>Прошение об УДО, −10 млрд</b><span>' + (canUdo ? 'Шанс выше при доверии инстанций.' : (udoWait(S) ? 'Повторно через ' + Math.ceil(udoWait(S) / 6) + ' ч.' : 'Рассматривают после отбытия 1/' + j.thr + ' срока.')) + '</span></button>'
       + '<button class="ac alt" style="margin-top:6px" onclick="doBribeOut()"' + (locked ? ' disabled' : '') + '><b>Взятка за выход, −40 млрд</b><span>Шанс 35%. Не сработает: срок +12 месяцев.</span></button></div>';
   }
-  h += '<div class="ap"><b>Внимание</b>' + Array.from({ length: AP_MAX }, (_, i) => '<span class="d' + (i < Math.floor(S.ap) ? ' on' : '') + '"></span>').join('') + '<span class="weak">' + (S.ap < AP_MAX ? 'следующее через <span id="apt">…</span>' : 'полное') + '</span></div>';
+  h += '<div class="ap"><b>Внимание</b>' + Array.from({ length: AP_MAX }, (_, i) => '<span class="d' + (i < Math.floor(S.ap) ? ' on' : '') + '"></span>').join('') + '<span class="weak">' + Math.floor(S.ap) + ' из ' + AP_MAX + '</span></div><div class="weak">Единицы внимания: ваши силы директора. По 1 стоят действие, контракт, полёт и новая техника. Выдаются каждые 4 часа, следующая выдача через <span id="apt">…</span>.</div>';
   h += '<div class="acts">' + ACT_ORDER.filter(k => k !== 'test').map(k => { const a = ACT[k], cost = Math.round(a.c * e.cost); return '<button class="ac" onclick="doAct(\'' + k + '\')"' + (locked || (k === 'gig' && S.jail) ? ' disabled' : '') + '><b>' + a.t + '</b><span>' + (cost ? '−' + cost + ' млрд. ' : '') + a.d + '</span></button>'; }).join('') + '</div>';
   h += '<div class="weak" style="margin-top:6px">Шансы любого действия: повезло ' + pr(o.g) + '%, плохо ' + pr(o.b) + '%, абсурд ' + pr(o.a) + '%. Температура рандома ' + e.t.toFixed(1) + '.</div>';
-  if (tab !== 'home') h = tab === 'news' ? paperSection() : tab === 'slot' ? slotSection() : tab === 'log' ? paramSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? profileSection() : '';
+  if (tab !== 'home') h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b></div>' : '') + (tab === 'news' ? paperSection() : tab === 'slot' ? slotSection() : tab === 'log' ? paramSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? profileSection() : '');
   if (tab === 'log') h += '<h2>Журнал</h2><ul class="log">' + S.log.map(l => '<li>' + l + '</li>').join('') + '</ul>';
-  h += '<details><summary>Как это работает</summary><p>Предприятие живёт само: один игровой месяц равен реальному часу. Деньги, люди, узлы и доверие инстанций убывают всё время, а со временем убывают быстрее. Внимание копится по единице в полчаса, до пяти. Каждое действие чинит одно и ломает другое. Когда вас нет, решения принимаются без вас и обычно хуже. Раздел «Эволюция техники» даёт постоянные плюсы, но требует содержания, а в новых поколениях прячется зависимость от импорта, которая ударит при ограничениях. Если не развиваться, техника отстанет от эпохи. «Контракты» заменяют внимание обязательствами: они работают без вас, но штрафуют за срыв. Побеждать нечем: вопрос в том, как долго продержитесь.</p></details>';
+  h += '<details><summary>Как это работает</summary><p>Предприятие живёт само: один игровой месяц равен реальному часу. Деньги, люди, узлы и доверие инстанций убывают всё время, а со временем убывают быстрее. Внимание (до 5 единиц) выдаётся каждые 4 часа. Каждое действие чинит одно и ломает другое. Когда вас нет, решения принимаются без вас и обычно хуже. Раздел «Эволюция техники» даёт постоянные плюсы, но требует содержания, а в новых поколениях прячется зависимость от импорта, которая ударит при ограничениях. Если не развиваться, техника отстанет от эпохи. «Контракты» заменяют внимание обязательствами: они работают без вас, но штрафуют за срыв. Побеждать нечем: вопрос в том, как долго продержитесь.</p></details>';
   if (S.report && !S.dead) {
     const r = S.report, d = r.d, f = v => (v >= 0 ? '+' : '') + Math.round(v);
     h += '<div class="ov"><div class="md"><h3>Пока вас не было</h3><p>Прошло около ' + Math.round(r.ticks / 6) + ' ч' + (r.skipped ? ' (ещё ' + Math.round(r.skipped / 6) + ' ч пропущено, время не считалось)' : '') + '. Итог: деньги ' + f(d.money) + ', люди ' + f(d.people) + ', узлы ' + f(d.parts) + ', инстанции ' + f(d.favor) + (d.built ? ', сдано самолётов ' + d.built : '') + '.</p>' + (r.lines.length ? '<ul>' + r.lines.map(l => '<li>' + l + '</li>').join('') + '</ul>' : '') + '<button class="ac" onclick="closeReport()"><b>Понятно</b></button></div></div>';
@@ -269,7 +279,7 @@ function render() {
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 function timers(now) {
   const left = TICK_MS - (now - S.tickAt), a = document.getElementById('apt'), v = document.getElementById('evt');
-  if (a) a.textContent = mmss((AP_TICKS - (S.t % AP_TICKS) - 1) * TICK_MS + left);
+  if (a) { const min = Math.ceil(((AP_TICKS - (wall(S) % AP_TICKS) - 1) * TICK_MS + left) / 60000); a.textContent = Math.floor(min / 60) + ' ч ' + min % 60 + ' мин'; }
   if (v && S.ev) v.textContent = mmss((S.ev.ttl - 1) * TICK_MS + left);
 }
 function noteDeath() { if (S.dead && !S.recorded) { S.recorded = true; me.total += S.built; const d = S.t / 144; rec.runs++; rec.bestDays = Math.max(rec.bestDays, d); rec.bestBuilt = Math.max(rec.bestBuilt, S.built); save(); render(); } }

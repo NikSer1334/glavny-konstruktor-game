@@ -106,3 +106,5 @@ nav{grid-template-columns:repeat(6,1fr)}nav button{font-size:11px}
 .paper h2{text-align:center;text-transform:uppercase;border-bottom:4px double #231f16;margin:0 0 8px;color:inherit}.paper h3{margin:2px 0 6px}
 .rule ul{margin:8px 0 0;padding-left:18px}.rule li{margin:5px 0}.rule summary{align-items:center}
 .md{max-height:88vh;overflow:auto}.md .fl{margin:6px 0 0}
+.night{background:#171b2b;color:#e8eaf6;border-color:#6b728f}body.off #app .ac,body.off .lever{opacity:.4;pointer-events:none}
+.card select{font:inherit;padding:6px;margin-top:6px;background:var(--paper);color:var(--ink);border:2px solid var(--ink);border-radius:8px}
