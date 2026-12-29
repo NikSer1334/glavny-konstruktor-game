@@ -1,6 +1,6 @@
-import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
-import { tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
+import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
 
 const KEY = 'gk_tama_v1';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -8,7 +8,7 @@ const pr = x => Math.round(x * 100);
 let S, rec = { runs: 0, bestDays: 0, bestBuilt: 0 }, busy = false;
 let me = { name: '', since: 0, total: 0, terms: 0 };
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
-const save = () => (countTerm(), writeSave(KEY, JSON.stringify({ v: VERSION, S, rec, me })));
+const save = () => (countTerm(), writeSave(KEY, JSON.stringify({ v: VERSION, S, rec, me })), syncNotes());
 const fmtAge = h => Math.floor(h / 24) + ' сут ' + Math.floor(h % 24) + ' ч';
 
 // ---------- Конструктор: имя и профиль ----------
@@ -33,7 +33,7 @@ function saveName() {
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render();
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
-Object.assign(window, { invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -269,6 +269,40 @@ function reward(n) {
   slot(S); S.money += 15 * k; S.spins = Math.min(SPIN_MAX, S.spins + k); me.paid = n; save(); render();
   modal('<h3>Друзья вышли на работу: ' + k + '</h3><p>+' + 15 * k + ' млрд и прокруты слота.</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>');
 }
+// ---------- Уведомления в боте ----------
+function schedule() {
+  const now = Date.now(), start = nightStart(S, now), list = [];
+  const awake = t => { while (isNight(t, start)) t += TICK_MS; return t; };
+  // сколько реального времени пройдёт за k игровых тиков (в выходные завод стоит)
+  const after = k => { let t = S.tickAt; for (let i = 0; i < k && i < 2000; ) { t += TICK_MS; if (!isNight(t, start)) i++; } return t; };
+  const add = (t, text) => { if (t > now + 6e5) list.push({ at: awake(t), text }); };
+  if (S.dead) return list;
+  if (S.ap < AP_MAX) add(S.tickAt + (AP_TICKS - wall(S) % AP_TICKS) * TICK_MS, '⚡ Выдали единицы внимания. Директор снова в силах.');
+  add(S.tickAt + (SPIN_TICKS * (SPIN_MAX - S.spins)) * TICK_MS, '🎰 Накопилось 20 прокрутов, новые сгорают.');
+  if (S.research) add(after(S.research.left), '🛠 Новая техника освоена.');
+  if (S.jail) add(after(S.jail.left), '🔓 Срок вышел, конструктор возвращается.');
+  for (const c of activeContracts(S)) if ((c.kind === 'sell' || c.kind === 'mod') && c.dl > 12) add(after(c.dl - 12), '⏰ До срыва контракта с «' + c.cust + '» около двух часов.');
+  const d = drift(S);
+  for (const [k, n] of [['money', 'деньги'], ['people', 'люди'], ['favor', 'доверие инстанций']]) {
+    const h = d[k] < 0 ? eta_(S[k], d[k]) : Infinity;
+    if (h < 48 && h > 2) add(after(Math.round((h - 2) * 6)), '🚨 Заканчиваются ' + n + '. Предприятию нужна помощь.');
+  }
+  return list.sort((a, b) => a.at - b.at).slice(0, 8);
+}
+let syncTimer = 0;
+function syncNotes(delay = 4000) {
+  if (!SERVER || !getInitData() || me.notify == null) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    fetch(SERVER + '/notify', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), items: me.notify ? schedule() : [] }) }).catch(() => {});
+  }, delay);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') syncNotes(0); });
+function doNotify() {
+  if (me.notify) { me.notify = false; save(); return render(); }
+  askWrite(ok => { me.notify = !!ok; save(); render(); });
+}
+const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Внимание, прокруты, техника, арест, горящие контракты и кончающиеся ресурсы. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button></div>';
 function nightCard() {
   const now = Date.now(), cur = nightStart(S, now), pend = S.nsNext != null && now < S.nsAt, chosen = pend ? S.nsNext : cur;
   return '<div class="card"><b>🌙 Заводские выходные</b><div class="weak">Сейчас ' + nightText(cur) + '.' + (pend ? ' Новые часы (' + nightText(S.nsNext) + ') заработают через ' + Math.ceil((S.nsAt - now) / 36e5) + ' ч.' : ' Изменение заработает через сутки.') + '</div>'
@@ -281,7 +315,7 @@ function profileSection() {
   return '<h2>' + esc(me.name || 'Без имени') + '</h2><div class="weak">' + rank() + (next ? '. До звания «' + next[1] + '» самолётов: ' + (next[0] - careerBuilt()) : '') + '</div>'
     + row('В профессии с', me.since ? new Date(me.since).toLocaleDateString('ru-RU') : '—') + row('Сдано за карьеру', careerBuilt()) + row('Возраст предприятия', fmtAge(S.t / 6))
     + row('Поколений техники', S.tech.reduce((a, b) => a + b, 0)) + row('Крахов', rec.runs) + row('Лучший срок', rec.bestDays.toFixed(1) + ' сут') + row('Сроков под стражей', me.terms)
-    + refCard() + nightCard() + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
+    + notifyCard() + refCard() + nightCard() + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
 }
 const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Сводка'], ['news', '📰', 'Газета']];
 let tab = 'home';
@@ -338,6 +372,7 @@ if (!S) S = newEnterprise(newSeed(), Date.now());
 advance(S, Date.now()); noteDeath(); save(); render();
 applyStart(!raw); render();
 loadTop();
+syncNotes();
 // Имя берём из Telegram, спрашиваем только если взять неоткуда.
 let greet = false;
 if (!me.name && tgName()) { me.name = tgName().slice(0, 33); me.since = me.since || Date.now(); save(); render(); greet = true; }

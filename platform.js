@@ -31,3 +31,6 @@ export function tgName() {
   const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
   return !u ? '' : u.username ? '@' + u.username : u.first_name || '';
 }
+export function askWrite(done) {
+  try { tg.requestWriteAccess(ok => done(ok)); } catch (e) { done(true); }
+}
