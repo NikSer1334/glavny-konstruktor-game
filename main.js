@@ -18,6 +18,7 @@ const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 const careerBuilt = () => me.total + (S.recorded ? 0 : S.built);
 const rank = () => RANKS.filter(r => careerBuilt() >= r[0]).pop()[1];
 function countTerm() { if (S.jail && !S.jail.counted) { S.jail.counted = true; me.terms++; } }
+
 // Окна лежат вне #app, чтобы перерисовка игры не стирала набранный текст.
 function modal(html) {
   closeModal();
@@ -34,6 +35,7 @@ function saveName() {
   me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render(); loadTop();
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
+
 Object.assign(window, { openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
@@ -41,7 +43,7 @@ function doAct(k) {
   if (busy || S.dead || S.ap < 1) return; buzz();
   if (k !== 'test') { if (act(S, k)) { save(); render(); } return; }
   busy = true; render(); let i = 0; const R = [...document.querySelectorAll('.reel')];
-  const t = setInterval(() => { R.forEach(r => r.textContent = FAILS[Math.floor(Math.random() * FAILS.length)][0]); if (++i > 8) { clearInterval(t); busy = false; act(S, 'test'); save(); render(); } }, 80);
+  const t = setInterval(() => { R.forEach(r => { r.textContent = FAILS[Math.floor(Math.random() * FAILS.length)][0]; }); if (++i > 8) { clearInterval(t); busy = false; act(S, 'test'); save(); render(); } }, 80);
 }
 const doChoose = i => { if (busy) return; buzz(); if (choose(S, i)) { save(); render(); } };
 const doUdo = () => { if (!busy && udo(S)) { save(); render(); } };
@@ -104,7 +106,6 @@ function techSection() {
   });
   return h;
 }
-
 function contractText(c) {
   let body;
   if (c.kind === 'mod') body = 'Узлов при старте: ' + c.q + ', оплата по готовности ' + c.pay + ' млрд. ' + (c.taken ? 'Работы около ' + Math.ceil(c.work / 6) + ' ч, до срока ' + Math.ceil(c.dl / 6) + ' ч.' : 'Работы от ' + Math.ceil(c.work / 6) + ' ч, за срыв штраф ' + c.pen + ' млрд.');
@@ -236,7 +237,7 @@ async function loadTop() {
   if (tab === 'news') render();
 }
 const topSection = () => (topNote ? '<div class="weak">' + topNote + '</div>' : '') + (top ? '<div class="card"><b>Ваше место: ' + top.place + '</b><div class="weak">Сначала по сданным самолётам, потом по лучшему сроку жизни КБ.</div></div>'
-  + top.top.map((r, i) => '<div class="card row' + (r.me ? ' mine' : '') + '"><span>' + (i + 1) + '. ' + esc(r.name) + '</span><b>✈ ' + r.built + ' · ' + r.days.toFixed(1) + ' сут</b></div>').join('') : '');
+  + top.top.map((r, i) => '<div class="card row' + (r.me ? ' mine' : '') + '"><span>' + (i + 1) + '. ' + esc(r.name) + '</span><b>✈' + r.built + ' · ' + r.days.toFixed(1) + ' сут</b></div>').join('') : '');
 function paperSection() {
   if (unread()) { me.read = NEWS[0].id; save(); }
   const sw = (p, n) => '<button class="' + (page === p ? 'on' : '') + '" onclick="setPage(\'' + p + '\')">' + n + '</button>';
@@ -247,11 +248,12 @@ function paperSection() {
 const tz = () => Math.round(-new Date().getTimezoneOffset() / 60);
 const hh = utc => String((utc + tz() + 48) % 24).padStart(2, '0') + ':00';
 const nightText = start => 'с ' + hh(start) + ' до ' + hh(start + 8) + ' по вашему времени';
-// ---------- Приглашения. Без сервера, на честном слове ----------
+
+// ---------- Приглашения ----------
 const REF_MAX = 10;
 const link = p => 'https://t.me/' + BOT + '?startapp=' + p;
 function applyStart(isNew) {
-  const [kind, a, b] = startParam().split('_'), my = String(tgUser()); if (!tgUser() || !a || a === my) return;
+  const [kind, a, b] = startParam().split(' '), my = String(tgUser()); if (!tgUser() || !a || a === my) return;
   if (kind === 'ref' && isNew && !me.by) {
     me.by = a; S.money += 20; S.parts = Math.min(100, S.parts + 10); S.ap = AP_MAX;
     notice('Подъёмные по приглашению', '+20 млрд, +10 узлов и полный запас внимания.');
@@ -260,7 +262,7 @@ function applyStart(isNew) {
 }
 let pending = null;
 const notice = (t, x) => { pending = '<h3>' + t + '</h3><p>' + x + '</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>'; };
-function invite() { share(link('ref_' + tgUser()), 'Приходи строить самолёты в «Главный конструктор». Новичку подъёмные: 20 млрд и узлы.'); }
+function invite() { share(link('ref ' + tgUser()), 'Приходи строить самолёты в «Главный конструктор». Новичку подъёмные: 20 млрд и узлы.'); }
 function refCard() {
   if (!BOT || !tgUser()) return '<div class="card"><b>Пригласить друга</b><div class="weak">Работает внутри Telegram, когда настроено имя бота.</div></div>';
   return '<div class="card"><b>Пригласить друга</b><div class="weak">Другу: 20 млрд и 10 узлов. Вам за каждого: 15 млрд и прокрут, начисляются сами, когда друг впервые зайдёт. Получено: ' + paid() + ' из ' + REF_MAX + '.</div><button class="ac" onclick="invite()"><b>Отправить приглашение</b></button></div>';
@@ -271,14 +273,14 @@ function reward(n) {
   slot(S); S.money += 15 * k; S.spins = Math.min(SPIN_MAX, S.spins + k); me.paid = n; save(); render();
   modal('<h3>Друзья вышли на работу: ' + k + '</h3><p>+' + 15 * k + ' млрд и прокруты слота.</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>');
 }
+
 // ---------- Уведомления в боте ----------
 function schedule() {
   const now = Date.now(), start = nightStart(S, now), list = [];
   const awake = t => { while (isNight(t, start)) t += TICK_MS; return t; };
-  // сколько реального времени пройдёт за k игровых тиков (в выходные завод стоит)
   const after = k => { let t = S.tickAt; for (let i = 0; i < k && i < 2000; ) { t += TICK_MS; if (!isNight(t, start)) i++; } return t; };
   const add = (t, text) => { if (t > now + 6e5) list.push({ at: awake(t), text }); };
-  if (me.testAt > now) list.push({ at: me.testAt, text: '🔧 Проверка связи: уведомления КБ работают.' }); // без учёта выходных
+  if (me.testAt > now) list.push({ at: me.testAt, text: '🔧 Проверка связи: уведомления КБ работают.' });
   if (S.dead) return list;
   if (S.ap < AP_MAX) add(S.tickAt + (AP_TICKS - wall(S) % AP_TICKS) * TICK_MS, '⚡ Выдали единицы внимания. Директор снова в силах.');
   add(S.tickAt + (SPIN_TICKS * (SPIN_MAX - S.spins)) * TICK_MS, '🎰 Накопилось 20 прокрутов, новые сгорают.');
@@ -299,7 +301,7 @@ function syncNotes(delay = 4000) {
   const post = () => {
     fetch(SERVER + '/notify', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), items: me.notify ? schedule() : [] }) }).catch(() => {});
   };
-  if (delay) syncTimer = setTimeout(post, delay); else post(); // при сворачивании таймер может не успеть
+  if (delay) syncTimer = setTimeout(post, delay); else post();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') syncNotes(0); });
 async function doTest() {
@@ -315,7 +317,7 @@ function doNotify() {
   if (me.notify) { me.notify = false; save(); return render(); }
   askWrite(ok => { me.notify = !!ok; save(); render(); });
 }
-const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Внимание, прокруты, техника, арест, горящие контракты и кончающиеся ресурсы. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button>' + (me.notify ? '<button class="nw" onclick="doTest()">Проверить уведомление</button>' : '') + '</div>';
+const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Внимание, прокруты, техника, арест, горящие контракты и кончающиеся ресурсы. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button>' + (me.notify ? ' <button class="nw" onclick="doTest()">Проверить уведомление</button>' : '') + '</div>';
 function nightCard() {
   const now = Date.now(), cur = nightStart(S, now), pend = S.nsNext != null && now < S.nsAt, chosen = pend ? S.nsNext : cur;
   return '<div class="card"><b>🌙 Заводские выходные</b><div class="weak">Сейчас ' + nightText(cur) + '.' + (pend ? ' Новые часы (' + nightText(S.nsNext) + ') заработают через ' + Math.ceil((S.nsAt - now) / 36e5) + ' ч.' : ' Изменение заработает через сутки.') + '</div>'
@@ -371,14 +373,11 @@ function timers(now) {
   if (v && S.ev) v.textContent = mmss((S.ev.ttl - 1) * TICK_MS + left);
 }
 function noteDeath() { if (S.dead && !S.recorded) { S.recorded = true; me.total += S.built; const d = S.t / 144; rec.runs++; rec.bestDays = Math.max(rec.bestDays, d); rec.bestBuilt = Math.max(rec.bestBuilt, S.built); save(); render(); } }
-
-// Сначала догоняем время (по прежнему «присутствию»), и только потом отмечаем, что игрок рядом.
 function loop() {
   const now = Date.now(), n = advance(S, now);
   if (document.visibilityState !== 'hidden') touch(S, now);
   if (n) { buzz('light'); save(); render(); noteDeath(); } else timers(now);
 }
-
 await initPlatform();
 const raw = await loadSave(KEY);
 try { const o = JSON.parse(raw); if (o && o.v === VERSION && o.S) { S = o.S; rec = o.rec || rec; me = Object.assign(me, o.me); } } catch (e) {}
@@ -386,11 +385,10 @@ if (!S) S = newEnterprise(newSeed(), Date.now());
 advance(S, Date.now()); noteDeath(); save(); render();
 applyStart(!raw); render();
 syncNotes();
-// Имя берём из Telegram, спрашиваем только если взять неоткуда.
 let greet = false;
 if (!me.name && tgName()) { me.name = tgName().slice(0, 33); me.since = me.since || Date.now(); save(); render(); greet = true; }
 if (!me.name) askName();
-loadTop(); // после имени: без него запрос не уходит и приглашение не засчитывается
+loadTop();
 if (pending) { const p = pending; if (me.name) modal(p); else window.afterName = p; }
 else if (greet) modal('<h3>Добро пожаловать, ' + esc(me.name) + '!</h3><p>Имя конструктора взято из Telegram. Изменить его можно в любой момент: нажмите на имя в шапке, затем «Изменить имя».</p><button class="ac" onclick="closeModal()"><b>Принять должность</b></button><button class="nw" onclick="askName()">Изменить сейчас</button>');
 setInterval(loop, 1000);

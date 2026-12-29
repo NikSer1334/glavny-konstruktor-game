@@ -6,7 +6,7 @@ export const VERSION = 2;
 export const TICK_MS = 10 * 60 * 1000;      // длина тика
 export const MAX_AWAY = 216;                 // сколько тиков догоняем после долгого отсутствия (36 часов)
 export const PRESENT_MS = 10 * 60 * 1000;    // сколько после последнего касания считаем, что игрок рядом
-export const AP_MAX = 5, AP_TICKS = 24;      // внимание: выдаётся каждые 4 часа
+export const AP_MAX = 5, AP_TICKS = 24;       // внимание: выдаётся каждые 4 часа
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function nxt(S) { S.r = (S.r + 0x6D2B79F5) >>> 0; let t = S.r; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
 const rnd = (S, n) => Math.floor(nxt(S) * n);
@@ -15,6 +15,7 @@ export const MN = ['янв','фев','мар','апр','май','июн','июл
 export const fmt = m => MN[((m % 12) + 12) % 12] + ' ' + (1991 + Math.floor(m / 12));
 export const fmtM = m => (m >= 12 ? Math.floor(m / 12) + ' г. ' : '') + (m % 12 ? (m % 12) + ' мес.' : '');
 export const month = S => Math.floor(S.t / 6);
+
 // Эпохи идут сами по мере жизни предприятия: t — температура рандома, inc — доходы, leak/dec — уход людей и узлов, cost — цены, sanc — ограничения на поставки.
 export const EP = [
   { n: 'Распад', b: 47, t: 1.0, inc: .5, leak: 6, dec: 8, cost: 1, sanc: 0 },
@@ -48,6 +49,7 @@ export function temp(S) {
   return Math.round((base + wave) * 10) / 10;
 }
 export const tempName = t => t < .9 ? 'спокойно' : t < 1.25 ? 'штормит' : 'распад';
+
 // Награды со временем мельчают, но не ниже 40%.
 export function gain(S, n) { S.sv = (S.sv || 0) + n * Math.max(.4, 1 - S.t / 2016); }
 export function score(S) {
@@ -66,6 +68,7 @@ export function poverty(S) {
   say(S, 'Показали бедность: ведро под течью, инженер в ватнике. Аппетит −10, инстанции −6.'); return true;
 }
 export const SPIN_TICKS = 24, SPIN_MAX = 20;
+
 // Испытательный борт и накопление прокрутов. Старые сохранения получают поля здесь.
 export function slot(S) {
   if (!S.tb) { S.tb = { no: 1, flights: 0, hull: 100, log: [] }; S.spins = 1; S.spinT = wall(S); }
@@ -89,6 +92,7 @@ function remember(S) {
   (S.hist = S.hist || []).push([S.money, S.people, S.parts, S.favor, S.app, temp(S) * 10, s.sv, s.eff, S.imp].map(Math.round));
   S.hist = S.hist.slice(-14);
 }
+
 export const FLIGHTS = [
   { n: 'Рулёжки и подлёты', c: 2, parts: 0, p: 2, risk: .03 },
   { n: 'Полёт по программе', c: 6, parts: 2, p: 5, risk: .10 },
@@ -111,9 +115,10 @@ export function testFlight(S, i) {
   clampAll(S); if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
   return field ? 'field' : 'ok';
 }
-const RED = ['Критический перевес', 'Помпаж двигателя', 'Двойной отказ резерва'];
 
+const RED = ['Критический перевес', 'Помпаж двигателя', 'Двойной отказ резерва'];
 export const FAILS = [['Отказ радиовысотомера',1],['Помпаж двигателя',2],['Программный сбой',1],['Отказ СДУ',3],['Отказ насоса',1],['Разгерметизация',3],['Отказ генератора',2],['Ложный пожар двигателя',1],['Критический перевес',2],['Двойной отказ резерва',3]];
+
 // Ориентировочные вилки по мотивам УК РФ (месяцы = реальные часы). thr: УДО после 1/thr срока. Перед релизом сверить с актуальной редакцией.
 export const ARTS = [
   { a: 'ст. 292 ч.1 УК РФ, служебный подлог', o: 'должностной подлог', lo: 6, hi: 24, thr: 3 },
@@ -123,6 +128,7 @@ export const ARTS = [
   { a: 'ст. 159 ч.4 УК РФ, мошенничество', o: 'хищение (мошенничество)', lo: 60, hi: 120, thr: 2 },
   { a: 'ст. 263 УК РФ, нарушение правил безопасности воздушного транспорта', o: 'нарушение правил полётов', lo: 12, hi: 60, thr: 3 }
 ];
+
 const PASSIVE = [
   [['Распад кооперации: поставщики остались в других странах. Узлы −10.', S => { S.parts -= 10; }], ['Заказы упали, серия стоит. −6 млрд.', S => { S.money -= 6; }], ['Конструкторы уходят в коммерцию. Люди −8.', S => { S.people -= 8; }]],
   [['Серия выручает: небольшая партия. +10 млрд.', S => { S.money += 10; }], ['Задержка зарплат. Люди −6, инстанции −4.', S => { S.people -= 6; S.favor -= 4; }], ['Появились инвесторы с идеей «зато быстро». Аппетит +6.', S => { S.app += 6; }]],
@@ -439,7 +445,6 @@ export function advance(S, now) {
   if (awayTicks >= 6 && before) S.report = { ticks: awayTicks, skipped, d: { money: S.money - before.money, people: S.people - before.people, parts: S.parts - before.parts, favor: S.favor - before.favor, built: S.built - before.built }, lines: S._lines.slice(0, 6), dead: !!S.dead };
   delete S._lines; return n;
 }
-
 export function newEnterprise(seed, now) {
   const S = { v: VERSION, r: seed >>> 0, born: now, tickAt: now, seen: now, t: 0, money: 100, people: 70, parts: 60, favor: 50, app: 15, ap: AP_MAX, proj: null, built: 0, peak: 100,
     tech: [0, 0, 0, 0], imp: 0, research: null, contracts: [], obs: 0,
