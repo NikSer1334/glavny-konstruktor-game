@@ -142,7 +142,7 @@ const PASSIVE = [
 ];
 
 const KIND = { n: 'нормально', g: 'повезло', b: 'плохо', a: 'абсурд' };
-const say = (S, t) => { S.log.unshift(fmt(month(S)) + ': ' + t); S.log = S.log.slice(0, 6); if (S._lines) S._lines.push(t); };
+const say = (S, t) => { S.log.unshift(fmt(month(S)) + ': ' + t); S.log = S.log.slice(0, 300); if (S._lines) S._lines.push(t); };
 export const odds = S => { const t = ep(month(S)).t, b = Math.min(.45, .18 * t), a = Math.min(.15, .05 * t), g = clamp(.22 / t, .1, .35); return { g, b, a, n: 1 - g - b - a }; };
 const fate = S => { const o = odds(S), r = nxt(S); return r < o.a ? 'a' : r < o.a + o.b ? 'b' : r < o.a + o.b + o.g ? 'g' : 'n'; };
 const clampAll = S => { S.people = clamp(S.people, 0, 100); S.parts = clamp(S.parts, 0, 100); S.favor = clamp(S.favor, 0, 100); S.app = clamp(S.app, 0, 100); S.imp = clamp(S.imp, 0, 100); S.proj.p = clamp(S.proj.p, 0, 99.99); S.ap = clamp(S.ap, 0, AP_MAX); };

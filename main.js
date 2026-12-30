@@ -36,7 +36,7 @@ function saveName() {
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
-Object.assign(window, { setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -150,7 +150,26 @@ function planCard() {
     + '<div class="card t' + lvl + '"><div class="t"><b class="temp">' + '●'.repeat(lvl) + '○'.repeat(3 - lvl) + ' ' + tempName(T) + '</b><span class="weak">температура ' + T.toFixed(1) + '</span></div><div class="weak">' + app + '</div>'
     + (month(S) >= 12 ? '<button class="nw" onclick="doPoor()"' + (S.ap < 1 || S.dead ? ' disabled' : '') + '>Показать бедность: аппетит −10, инстанции −6, 1 внимание</button>' : '') + '</div>';
 }
-function doPoor() { advance(S, Date.now()); if (poverty(S)) buzz(); touch(S, Date.now()); save(); render(); }
+function doPoor() {
+  advance(S, Date.now());
+  const app = Math.round(S.app), ok = poverty(S);
+  if (ok) buzz();
+  touch(S, Date.now()); save(); render();
+  modal('<h3>' + (ok ? 'Бедность показана' : 'Сейчас не получится') + '</h3><p>' + (ok ? 'Аппетит ' + app + ' → ' + Math.round(S.app) + ', инстанции −6, внимание −1.'
+    : S.off ? 'Заводские выходные: смотреть на вашу бедность некому.' : S.ap < 1 ? 'Нет единиц внимания.' : 'Аппетит и так на нуле, снижать нечего.') + '</p><button class="ac" onclick="closeModal()"><b>Понятно</b></button>');
+}
+// ---------- Журнал ----------
+let logOld = false, logKind = 0;
+const JOURNAL = [['все события'], ['самолёты и полёты', /самол|борт|пол[её]т|поле/i], ['контракты', /контракт/i], ['проверки и вызовы', /провер|зовут|срок|взят|козл/i], ['деньги и премии', /млрд|преми/i]];
+function logSort(v) { logOld = !!v; render(); }
+function logFilter(v) { logKind = Number(v); render(); }
+function logSection() {
+  const re = JOURNAL[logKind][1], list = S.log.filter(l => !re || re.test(l));
+  if (logOld) list.reverse();
+  return '<h2>Журнал</h2><div class="sw"><button class="' + (logOld ? '' : 'on') + '" onclick="logSort(0)">Сначала новые</button><button class="' + (logOld ? 'on' : '') + '" onclick="logSort(1)">Сначала старые</button></div>'
+    + '<div class="card"><select onchange="logFilter(this.value)">' + JOURNAL.map(([n], i) => '<option value="' + i + '"' + (i === logKind ? ' selected' : '') + '>' + n + '</option>').join('') + '</select> <span class="weak">записей: ' + list.length + '</span></div>'
+    + '<ul class="log">' + list.map(l => '<li>' + l + '</li>').join('') + '</ul>';
+}
 function slotSection() {
   const b = slot(S), mins = (SPIN_TICKS - (wall(S) - S.spinT)) * 10;
   return '<div class="cab"><h2>Ёбаный рандом</h2><div class="sub2">побеждают простейшие</div>'
@@ -329,13 +348,11 @@ const prefRows = () => NT.map(([k, name, , opts]) => '<label style="display:flex
 // Прогоняем копию предприятия на 36 часов вперёд. Рандом идёт из seed, поэтому без действий игрока всё случится именно так.
 function forecast(add) {
   const F = JSON.parse(JSON.stringify(S)), every = pref('digest') > 0 ? pref('digest') * 6 : 0;
-  let ev = F.ev && F.ev.id, built = F.built, news = [], gone = 0;
+  let ev = F.ev && F.ev.id, built = F.built, gone = 0;
+  F.log = [];
   for (let i = 1; i <= 216 && !F.dead; i++) {
-    const t = F.tickAt + TICK_MS, prev = F.log.slice();
+    const t = F.tickAt + TICK_MS;
     advance(F, t);
-    let k = 0; // сколько новых строк появилось в журнале
-    while (k < F.log.length && JSON.stringify(F.log.slice(k)) !== JSON.stringify(prev.slice(0, F.log.length - k))) k++;
-    news.push(...F.log.slice(0, k).reverse());
     const type = F.ev && (F.ev.id === 'check' ? 'check' : 'call');
     if (F.ev && F.ev.id !== ev && pref(type) >= 0) add(t + pref(type) * 6e4, (type === 'check' ? '🔍 Пришла проверка.' : '📞 Вызывают: ' + EVDEF[F.ev.id].t + '.') + ' На решение около часа.');
     ev = F.ev && F.ev.id;
@@ -343,8 +360,8 @@ function forecast(add) {
     if (every && ++gone >= every && !isNight(t, nightStart(S, S.tickAt))) { // ночную сводку переносим на утро
       gone = 0;
       add(t, '📋 Сводка за ' + pref('digest') + ' ч\nДеньги ' + Math.round(F.money) + ', люди ' + Math.round(F.people) + ', узлы ' + Math.round(F.parts) + ', инстанции ' + Math.round(F.favor)
-        + '\nСдано самолётов: ' + (F.built - built) + (news.length ? '\n\n' + news.slice(-6).join('\n') : ''));
-      built = F.built; news = [];
+        + '\nСдано самолётов: ' + (F.built - built) + (F.log.length ? '\n\n' + F.log.slice(0, 6).reverse().join('\n') : ''));
+      built = F.built; F.log = [];
     }
   }
 }
@@ -411,7 +428,7 @@ function render() {
   h += '<div class="acts">' + ACT_ORDER.filter(k => k !== 'test').map(k => { const a = ACT[k], cost = Math.round(a.c * e.cost); return '<button class="ac" onclick="doAct(\'' + k + '\')"' + (locked || (k === 'gig' && S.jail) ? ' disabled' : '') + '><b>' + a.t + '</b><span>' + (cost ? '−' + cost + ' млрд. ' : '') + a.d + '</span></button>'; }).join('') + '</div>';
   h += '<div class="weak" style="margin-top:6px">Шансы любого действия: повезло ' + pr(o.g) + '%, плохо ' + pr(o.b) + '%, абсурд ' + pr(o.a) + '%. Температура рандома ' + e.t.toFixed(1) + '.</div>';
   if (tab !== 'home') h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b></div>' : '') + (tab === 'news' ? paperSection() : tab === 'slot' ? slotSection() : tab === 'log' ? paramSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? profileSection() : '');
-  if (tab === 'log') h += '<h2>Журнал</h2><ul class="log">' + S.log.map(l => '<li>' + l + '</li>').join('') + '</ul>';
+  if (tab === 'log') h += logSection();
   h += '<details><summary>Как это работает</summary><p>Предприятие живёт само: один игровой месяц равен реальному часу. Деньги, люди, узлы и доверие инстанций убывают всё время, а со временем убывают быстрее. Внимание (до 5 единиц) выдаётся каждые 4 часа. Каждое действие чинит одно и ломает другое. Когда вас нет, решения принимаются без вас и обычно хуже. Раздел «Эволюция техники» даёт постоянные плюсы, но требует содержания, а в новых поколениях прячется зависимость от импорта, которая ударит при ограничениях. Если не развиваться, техника отстанет от эпохи. «Контракты» заменяют внимание обязательствами: они работают без вас, но штрафуют за срыв. Побеждать нечем: вопрос в том, как долго продержитесь.</p></details>';
   if (S.report && !S.dead) {
     const r = S.report, d = r.d, f = v => (v >= 0 ? '+' : '') + Math.round(v);

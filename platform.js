@@ -10,7 +10,7 @@ export function initPlatform() {
 }
 export const getInitData = () => (tg && tg.initData) || '';
 export const buzz = t => { try { tg.HapticFeedback.impactOccurred(t || 'light'); } catch (e) {} };
-const parts = key => [key, key + '_1', key + '_2'];
+const parts = key => [key, ...Array.from({ length: 15 }, (_, i) => key + '_' + (i + 1))];
 export function loadSave(key) {
   return new Promise(res => {
     const local = () => { try { return localStorage.getItem(key); } catch (e) { return null; } };
