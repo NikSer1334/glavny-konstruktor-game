@@ -36,7 +36,7 @@ function saveName() {
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
-Object.assign(window, { setDigest, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -284,23 +284,51 @@ function schedule() {
   const add = (t, text) => { if (t > now + gap) list.push({ at: awake(t), text }); };
   if (me.testAt > now) list.push({ at: me.testAt, text: '🔧 Проверка связи: уведомления КБ работают.' });
   if (S.dead) return list;
-  if (S.ap < AP_MAX) add(S.tickAt + (AP_TICKS - wall(S) % AP_TICKS) * TICK_MS, '⚡ Выдали единицы внимания. Директор снова в силах.');
-  add(S.tickAt + (SPIN_TICKS * (SPIN_MAX - S.spins)) * TICK_MS, '🎰 Накопилось 20 прокрутов, новые сгорают.');
-  if (S.research) add(after(S.research.left), '🛠 Новая техника освоена.');
-  if (S.jail) add(after(S.jail.left), '🔓 Срок вышел, конструктор возвращается.');
-  for (const c of activeContracts(S)) if ((c.kind === 'sell' || c.kind === 'mod') && c.dl > 12) add(after(c.dl - 12), '⏰ До срыва контракта с «' + c.cust + '» около двух часов.');
-  const d = drift(S);
-  for (const [k, n] of [['money', 'деньги'], ['people', 'люди'], ['favor', 'доверие инстанций']]) {
+  const on = k => pref(k) >= 0, late = k => pref(k) * 6e4;
+  if (on('ap') && S.ap < AP_MAX) add(S.tickAt + (AP_TICKS - wall(S) % AP_TICKS) * TICK_MS + late('ap'), '⚡ Выдали единицы внимания. Директор снова в силах.');
+  const want = pref('spins');
+  if (on('spins') && S.spins < want) add(S.tickAt + (S.spinT + SPIN_TICKS * (want - S.spins) - wall(S)) * TICK_MS, '🎰 Накопилось прокрутов: ' + want + '.');
+  if (on('tech') && S.research) add(after(S.research.left) + late('tech'), '🛠 Новая техника освоена.');
+  if (on('jail') && S.jail) add(after(S.jail.left) + late('jail'), '🔓 Срок вышел, конструктор возвращается.');
+  const lead = pref('contract');
+  if (on('contract')) for (const c of activeContracts(S)) if ((c.kind === 'sell' || c.kind === 'mod') && c.dl > 6) add(after(Math.max(2, c.dl - lead * 6)), '⏰ Горит контракт с «' + c.cust + '».');
+  const d = drift(S), before = pref('res');
+  if (on('res')) for (const [k, n] of [['money', 'деньги'], ['people', 'люди'], ['favor', 'доверие инстанций']]) {
     const h = d[k] < 0 ? eta_(S[k], d[k]) : Infinity;
-    if (h < 48 && h > 2) add(after(Math.round((h - 2) * 6)), '🚨 Заканчиваются ' + n + '. Предприятию нужна помощь.');
+    if (h < 48) add(after(Math.max(2, Math.round((h - before) * 6))), '🚨 Заканчиваются ' + n + '. Предприятию нужна помощь.');
   }
-  if (S.ev) add(now + 6e5 + 6e4, '❗ Ждёт решения: ' + EVDEF[S.ev.id].t + '.');
+  const kind = S.ev && (S.ev.id === 'check' ? 'check' : 'call');
+  if (kind && on(kind)) add(now + 6e5 + 6e4, '❗ Ждёт решения: ' + EVDEF[S.ev.id].t + '.');
   forecast(add);
   return list.sort((a, b) => a.at - b.at).slice(0, 30);
 }
+// Настройки уведомлений: [ключ, название, значение по умолчанию, варианты]. −1 = не присылать.
+const SOON = [[0, 'сразу'], [10, 'через 10 мин'], [30, 'через 30 мин']], LATER = [[0, 'сразу'], [60, 'через 1 ч'], [180, 'через 3 ч']];
+const NT = [
+  ['ap', '⚡ Выдано внимание', 0, LATER],
+  ['spins', '🎰 Прокруты', 20, [[5, 'когда накопится 5'], [10, 'когда накопится 10'], [20, 'когда накопится 20']]],
+  ['check', '🔍 Проверки', 0, SOON],
+  ['call', '📞 Вызовы на решение', 0, SOON],
+  ['contract', '⏰ Срыв контракта', 2, [1, 2, 4, 8].map(h => [h, 'за ' + h + ' ч'])],
+  ['res', '🚨 Кончаются ресурсы', 2, [2, 6, 12].map(h => [h, 'за ' + h + ' ч'])],
+  ['tech', '🛠 Техника освоена', 0, LATER],
+  ['jail', '🔓 Выход на свободу', 0, LATER],
+  ['death', '💀 Закрытие КБ', 0, LATER],
+  ['digest', '📋 Сводка событий', -1, [2, 4, 6, 12].map(h => [h, 'каждые ' + h + ' ч'])]
+];
+function pref(k) {
+  const v = me.nt && me.nt[k];
+  if (v != null) return v;
+  if (k === 'digest' && me.digest) return me.digest; // прежняя настройка сводки
+  return NT.find(x => x[0] === k)[2];
+}
+function setPref(k, v) { (me.nt = me.nt || {})[k] = Number(v); save(); render(); }
+const prefRows = () => NT.map(([k, name, , opts]) => '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>' + name + '</span><select onchange="setPref(\'' + k + '\', this.value)">'
+  + [[-1, 'не присылать'], ...opts].map(([v, t]) => '<option value="' + v + '"' + (pref(k) === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>').join('');
+
 // Прогоняем копию предприятия на 36 часов вперёд. Рандом идёт из seed, поэтому без действий игрока всё случится именно так.
 function forecast(add) {
-  const F = JSON.parse(JSON.stringify(S)), every = (me.digest || 0) * 6;
+  const F = JSON.parse(JSON.stringify(S)), every = pref('digest') > 0 ? pref('digest') * 6 : 0;
   let ev = F.ev && F.ev.id, built = F.built, news = [], gone = 0;
   for (let i = 1; i <= 216 && !F.dead; i++) {
     const t = F.tickAt + TICK_MS, prev = F.log.slice();
@@ -308,18 +336,18 @@ function forecast(add) {
     let k = 0; // сколько новых строк появилось в журнале
     while (k < F.log.length && JSON.stringify(F.log.slice(k)) !== JSON.stringify(prev.slice(0, F.log.length - k))) k++;
     news.push(...F.log.slice(0, k).reverse());
-    if (F.ev && F.ev.id !== ev) add(t, (F.ev.id === 'check' ? '🔍 Пришла проверка.' : '📞 Вызывают: ' + EVDEF[F.ev.id].t + '.') + ' На решение около часа.');
+    const type = F.ev && (F.ev.id === 'check' ? 'check' : 'call');
+    if (F.ev && F.ev.id !== ev && pref(type) >= 0) add(t + pref(type) * 6e4, (type === 'check' ? '🔍 Пришла проверка.' : '📞 Вызывают: ' + EVDEF[F.ev.id].t + '.') + ' На решение около часа.');
     ev = F.ev && F.ev.id;
-    if (F.dead) add(t, '💀 Предприятие закрылось. Загляните за отчётом.');
+    if (F.dead && pref('death') >= 0) add(t + pref('death') * 6e4, '💀 Предприятие закрылось. Загляните за отчётом.');
     if (every && ++gone >= every && !isNight(t, nightStart(S, S.tickAt))) { // ночную сводку переносим на утро
       gone = 0;
-      add(t, '📋 Сводка за ' + me.digest + ' ч\nДеньги ' + Math.round(F.money) + ', люди ' + Math.round(F.people) + ', узлы ' + Math.round(F.parts) + ', инстанции ' + Math.round(F.favor)
+      add(t, '📋 Сводка за ' + pref('digest') + ' ч\nДеньги ' + Math.round(F.money) + ', люди ' + Math.round(F.people) + ', узлы ' + Math.round(F.parts) + ', инстанции ' + Math.round(F.favor)
         + '\nСдано самолётов: ' + (F.built - built) + (news.length ? '\n\n' + news.slice(-6).join('\n') : ''));
       built = F.built; news = [];
     }
   }
 }
-function setDigest(v) { me.digest = Number(v); save(); render(); }
 let syncTimer = 0;
 function syncNotes(delay = 4000) {
   if (!SERVER || !getInitData() || me.notify == null) return;
@@ -343,7 +371,7 @@ function doNotify() {
   if (me.notify) { me.notify = false; save(); return render(); }
   askWrite(ok => { me.notify = !!ok; save(); render(); });
 }
-const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Внимание, прокруты, техника, арест, горящие контракты и кончающиеся ресурсы. Проверки и вызовы, квартальная премия в сводке. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button>' + (me.notify ? '<div class="weak">Сводка событий:</div><select onchange="setDigest(this.value)">' + [0, 2, 4, 6, 12].map(h => '<option value="' + h + '"' + ((me.digest || 0) === h ? ' selected' : '') + '>' + (h ? 'каждые ' + h + ' ч' : 'не присылать') + '</option>').join('') + '</select>' : '') + (me.notify ? ' <button class="nw" onclick="doTest()">Проверить уведомление</button>' : '') + '</div>';
+const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Выберите, что присылать и когда. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button>' + (me.notify ? prefRows() : '') + (me.notify ? ' <button class="nw" onclick="doTest()">Проверить уведомление</button>' : '') + '</div>';
 function nightCard() {
   const now = Date.now(), cur = nightStart(S, now), pend = S.nsNext != null && now < S.nsAt, chosen = pend ? S.nsNext : cur;
   return '<div class="card"><b>🌙 Заводские выходные</b><div class="weak">Сейчас ' + nightText(cur) + '.' + (pend ? ' Новые часы (' + nightText(S.nsNext) + ') заработают через ' + Math.ceil((S.nsAt - now) / 36e5) + ' ч.' : ' Изменение заработает через сутки.') + '</div>'
