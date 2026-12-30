@@ -397,6 +397,10 @@ function tick(S, away) {
   S.t++;
   const app0 = S.app, T = temp(S);
   if (S.t % 6 === 0) { gain(S, 2); remember(S); }
+  if (S.t % 18 === 0) { // квартальная премия: прогресс = среднее Выживаемости и Эффективности
+    const p = score(S).progress, b = Math.round(p / 10);
+    if (b > 0) { S.money += b; say(S, 'Квартальная премия: +' + b + ' млрд (прогресс ' + p + ').'); }
+  }
   slot(S);
   if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX;
   // производство: упирается в самое слабое звено

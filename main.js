@@ -36,7 +36,7 @@ function saveName() {
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
-Object.assign(window, { openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { setDigest, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -253,7 +253,7 @@ const nightText = start => 'с ' + hh(start) + ' до ' + hh(start + 8) + ' по
 const REF_MAX = 10;
 const link = p => 'https://t.me/' + BOT + '?startapp=' + p;
 function applyStart(isNew) {
-  const [kind, a, b] = startParam().split(' '), my = String(tgUser()); if (!tgUser() || !a || a === my) return;
+  const [kind, a, b] = startParam().split('_'), my = String(tgUser()); if (!tgUser() || !a || a === my) return;
   if (kind === 'ref' && isNew && !me.by) {
     me.by = a; S.money += 20; S.parts = Math.min(100, S.parts + 10); S.ap = AP_MAX;
     notice('Подъёмные по приглашению', '+20 млрд, +10 узлов и полный запас внимания.');
@@ -262,7 +262,7 @@ function applyStart(isNew) {
 }
 let pending = null;
 const notice = (t, x) => { pending = '<h3>' + t + '</h3><p>' + x + '</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>'; };
-function invite() { share(link('ref ' + tgUser()), 'Приходи строить самолёты в «Главный конструктор». Новичку подъёмные: 20 млрд и узлы.'); }
+function invite() { share(link('ref_' + tgUser()), 'Приходи строить самолёты в «Главный конструктор». Новичку подъёмные: 20 млрд и узлы.'); }
 function refCard() {
   if (!BOT || !tgUser()) return '<div class="card"><b>Пригласить друга</b><div class="weak">Работает внутри Telegram, когда настроено имя бота.</div></div>';
   return '<div class="card"><b>Пригласить друга</b><div class="weak">Другу: 20 млрд и 10 узлов. Вам за каждого: 15 млрд и прокрут, начисляются сами, когда друг впервые зайдёт. Получено: ' + paid() + ' из ' + REF_MAX + '.</div><button class="ac" onclick="invite()"><b>Отправить приглашение</b></button></div>';
@@ -279,7 +279,9 @@ function schedule() {
   const now = Date.now(), start = nightStart(S, now), list = [];
   const awake = t => { while (isNight(t, start)) t += TICK_MS; return t; };
   const after = k => { let t = S.tickAt; for (let i = 0; i < k && i < 2000; ) { t += TICK_MS; if (!isNight(t, start)) i++; } return t; };
-  const add = (t, text) => { if (t > now + 6e5) list.push({ at: awake(t), text }); };
+  // пока игра открыта, ближайшие 10 минут не шлём: игрок всё видит сам
+  const gap = document.visibilityState === 'hidden' ? 0 : 6e5;
+  const add = (t, text) => { if (t > now + gap) list.push({ at: awake(t), text }); };
   if (me.testAt > now) list.push({ at: me.testAt, text: '🔧 Проверка связи: уведомления КБ работают.' });
   if (S.dead) return list;
   if (S.ap < AP_MAX) add(S.tickAt + (AP_TICKS - wall(S) % AP_TICKS) * TICK_MS, '⚡ Выдали единицы внимания. Директор снова в силах.');
@@ -292,8 +294,32 @@ function schedule() {
     const h = d[k] < 0 ? eta_(S[k], d[k]) : Infinity;
     if (h < 48 && h > 2) add(after(Math.round((h - 2) * 6)), '🚨 Заканчиваются ' + n + '. Предприятию нужна помощь.');
   }
-  return list.sort((a, b) => a.at - b.at).slice(0, 8);
+  if (S.ev) add(now + 6e5 + 6e4, '❗ Ждёт решения: ' + EVDEF[S.ev.id].t + '.');
+  forecast(add);
+  return list.sort((a, b) => a.at - b.at).slice(0, 30);
 }
+// Прогоняем копию предприятия на 36 часов вперёд. Рандом идёт из seed, поэтому без действий игрока всё случится именно так.
+function forecast(add) {
+  const F = JSON.parse(JSON.stringify(S)), every = (me.digest || 0) * 6;
+  let ev = F.ev && F.ev.id, built = F.built, news = [], gone = 0;
+  for (let i = 1; i <= 216 && !F.dead; i++) {
+    const t = F.tickAt + TICK_MS, prev = F.log.slice();
+    advance(F, t);
+    let k = 0; // сколько новых строк появилось в журнале
+    while (k < F.log.length && JSON.stringify(F.log.slice(k)) !== JSON.stringify(prev.slice(0, F.log.length - k))) k++;
+    news.push(...F.log.slice(0, k).reverse());
+    if (F.ev && F.ev.id !== ev) add(t, (F.ev.id === 'check' ? '🔍 Пришла проверка.' : '📞 Вызывают: ' + EVDEF[F.ev.id].t + '.') + ' На решение около часа.');
+    ev = F.ev && F.ev.id;
+    if (F.dead) add(t, '💀 Предприятие закрылось. Загляните за отчётом.');
+    if (every && ++gone >= every && !isNight(t, nightStart(S, S.tickAt))) { // ночную сводку переносим на утро
+      gone = 0;
+      add(t, '📋 Сводка за ' + me.digest + ' ч\nДеньги ' + Math.round(F.money) + ', люди ' + Math.round(F.people) + ', узлы ' + Math.round(F.parts) + ', инстанции ' + Math.round(F.favor)
+        + '\nСдано самолётов: ' + (F.built - built) + (news.length ? '\n\n' + news.slice(-6).join('\n') : ''));
+      built = F.built; news = [];
+    }
+  }
+}
+function setDigest(v) { me.digest = Number(v); save(); render(); }
 let syncTimer = 0;
 function syncNotes(delay = 4000) {
   if (!SERVER || !getInitData() || me.notify == null) return;
@@ -317,7 +343,7 @@ function doNotify() {
   if (me.notify) { me.notify = false; save(); return render(); }
   askWrite(ok => { me.notify = !!ok; save(); render(); });
 }
-const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Внимание, прокруты, техника, арест, горящие контракты и кончающиеся ресурсы. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button>' + (me.notify ? ' <button class="nw" onclick="doTest()">Проверить уведомление</button>' : '') + '</div>';
+const notifyCard = () => '<div class="card"><b>🔔 Уведомления в боте</b><div class="weak">Внимание, прокруты, техника, арест, горящие контракты и кончающиеся ресурсы. Проверки и вызовы, квартальная премия в сводке. В заводские выходные бот молчит. Сейчас: <b>' + (me.notify ? 'включены' : 'выключены') + '</b>.</div><button class="ac" onclick="doNotify()"><b>' + (me.notify ? 'Выключить' : 'Включить') + '</b></button>' + (me.notify ? '<div class="weak">Сводка событий:</div><select onchange="setDigest(this.value)">' + [0, 2, 4, 6, 12].map(h => '<option value="' + h + '"' + ((me.digest || 0) === h ? ' selected' : '') + '>' + (h ? 'каждые ' + h + ' ч' : 'не присылать') + '</option>').join('') + '</select>' : '') + (me.notify ? ' <button class="nw" onclick="doTest()">Проверить уведомление</button>' : '') + '</div>';
 function nightCard() {
   const now = Date.now(), cur = nightStart(S, now), pend = S.nsNext != null && now < S.nsAt, chosen = pend ? S.nsNext : cur;
   return '<div class="card"><b>🌙 Заводские выходные</b><div class="weak">Сейчас ' + nightText(cur) + '.' + (pend ? ' Новые часы (' + nightText(S.nsNext) + ') заработают через ' + Math.ceil((S.nsAt - now) / 36e5) + ' ч.' : ' Изменение заработает через сутки.') + '</div>'
