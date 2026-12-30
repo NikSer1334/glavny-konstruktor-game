@@ -6,10 +6,21 @@
 <title>Тамагочи-предприятие</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=PT+Sans+Narrow:wght@400;700&family=PT+Serif:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
+<!-- После каждого обновления увеличивайте число v здесь и ниже, иначе телефоны покажут старую версию -->
+<script type="importmap">
+{
+ "imports": {
+  "./engine.js": "./engine.js?v=3",
+  "./news.js": "./news.js?v=3",
+  "./platform.js": "./platform.js?v=3",
+  "./admin.js": "./admin.js?v=3"
+ }
+}
+</script>
 </head>
 <body>
 <div id="app"></div>
-<script type="module" src="main.js"></script>
+<script type="module" src="main.js?v=3"></script>
 </body>
 </html>
