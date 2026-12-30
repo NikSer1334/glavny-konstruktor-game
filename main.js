@@ -36,7 +36,7 @@ function saveName() {
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
-Object.assign(window, { logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -136,10 +136,10 @@ function meter(name, v, max, key) {
 }
 function statusBar() {
   const mo = month(S), e = ep(mo), eta = (v, key) => { const d = drift(S)[key], h = key && d < 0 ? etaHours(v, d) : Infinity; return h < 12 ? '<i>~' + (h < 1 ? '<1' : Math.round(h)) + ' ч</i>' : ''; };
-  const c = (n, v, low, key) => '<div class="c' + (low ? ' low' : '') + '"><small>' + n + '</small><b>' + Math.round(v) + '</b><div class="bar"><i style="width:' + clamp(v, 0, 100) + '%"></i></div>' + eta(v, key) + '</div>';
+  const c = (i, n, v, low, key) => '<div class="c' + (low ? ' low' : '') + '" role="button" onclick="showParam(' + i + ')"><small>' + n + '</small><b>' + Math.round(v) + '</b><div class="bar"><i style="width:' + clamp(v, 0, 100) + '%"></i></div>' + eta(v, key) + '</div>';
   return '<div class="sb"><div class="r1"><button class="who" onclick="go(\'me\')"><b>' + esc(me.name || 'Без имени') + '</b><span>' + rank() + '</span></button>'
-    + '<div class="cash' + (S.money < 20 ? ' low' : '') + '"><b>' + Math.round(S.money) + ' млрд</b><span>' + fmt(mo) + ', ' + e.n + '</span>' + eta(S.money, 'money') + '</div></div><div class="r2">'
-    + c('Люди', S.people, S.people < 25, 'people') + c('Узлы', S.parts, S.parts < 25, 'parts') + c('Инстанции', S.favor, S.favor < 20, 'favor') + c('Аппетит', S.app, S.app > 70) + '</div></div>';
+    + '<div class="cash' + (S.money < 20 ? ' low' : '') + '" role="button" onclick="showParam(0)"><b>' + Math.round(S.money) + ' млрд</b><span>' + fmt(mo) + ', ' + e.n + '</span>' + eta(S.money, 'money') + '</div></div><div class="r2">'
+    + c(1, 'Люди', S.people, S.people < 25, 'people') + c(2, 'Узлы', S.parts, S.parts < 25, 'parts') + c(3, 'Инстанции', S.favor, S.favor < 20, 'favor') + c(4, 'Аппетит', S.app, S.app > 70) + '</div></div>';
 }
 function planCard() {
   const s = score(S), T = temp(S), lvl = T < .9 ? 1 : T < 1.25 ? 2 : 3;
@@ -234,7 +234,7 @@ function paramSection() {
     const f = x => i === 5 ? (x * k).toFixed(1) : x;
     const min = Math.min(...v), span = Math.max(1, Math.max(...v) - min), px = j => 4 + (v.length > 1 ? j / (v.length - 1) : 0) * 312, py = x => 74 - (x - min) / span * 60;
     const chart = '<svg class="chart" viewBox="0 0 320 92"><path class="grid" d="M4 14H316M4 74H316"/><polyline points="' + v.map((x, j) => px(j) + ',' + py(x)).join(' ') + '"/>' + v.map((x, j) => '<circle cx="' + px(j) + '" cy="' + py(x) + '" r="2.5"/>').join('') + '<text x="4" y="11">макс. ' + f(Math.max(...v)) + '</text><text x="4" y="88">мин. ' + f(min) + '</text><text x="316" y="88" text-anchor="end">сейчас</text></svg>';
-    return '<details class="card" ' + (opened.has(i) ? 'open ' : '') + 'ontoggle="toggleP(' + i + ',this.open)"><summary><b>' + n + ': ' + f(v[v.length - 1]) + '</b><span class="spark">' + v.map(x => '<i style="height:' + Math.max(8, x / max * 100) + '%"></i>').join('') + '</span></summary>' + chart + '<div>' + d + '</div>'
+    return '<details class="card" id="p' + i + '" style="scroll-margin-top:170px" ' + (opened.has(i) ? 'open ' : '') + 'ontoggle="toggleP(' + i + ',this.open)"><summary><b>' + n + ': ' + f(v[v.length - 1]) + '</b><span class="spark">' + v.map(x => '<i style="height:' + Math.max(8, x / max * 100) + '%"></i>').join('') + '</span></summary>' + chart + '<div>' + d + '</div>'
       + '<div class="weak">С прошлой отметки: ' + (diff > 0 ? '+' : '') + (i === 5 ? diff.toFixed(1) : diff) + '</div></details>';
   }).join('');
 }
@@ -253,14 +253,14 @@ async function loadTop() {
     top = await r.json(); topNote = ''; reward(top.refs);
     if (top.admin) { isAdmin = true; render(); }
   } catch (e) { topNote = 'Не удалось связаться с сервером (' + e.message + '). Откройте игру заново.'; }
-  if (tab === 'news') render();
+  if (tab === 'info') render();
 }
 const topSection = () => (topNote ? '<div class="weak">' + topNote + '</div>' : '') + (top ? '<div class="card"><b>Ваше место: ' + top.place + '</b><div class="weak">Сначала по сданным самолётам, потом по лучшему сроку жизни КБ.</div></div>'
   + top.top.map((r, i) => '<div class="card row' + (r.me ? ' mine' : '') + '"><span>' + (i + 1) + '. ' + esc(r.name) + '</span><b>✈' + r.built + ' · ' + r.days.toFixed(1) + ' сут</b></div>').join('') : '');
 function paperSection() {
-  if (unread()) { me.read = NEWS[0].id; save(); }
+  if (page === 'news' && unread()) { me.read = NEWS[0].id; save(); }
   const sw = (p, n) => '<button class="' + (page === p ? 'on' : '') + '" onclick="setPage(\'' + p + '\')">' + n + '</button>';
-  return '<div class="sw">' + sw('news', 'Газета') + sw('rules', 'Правила') + sw('top', 'Рейтинг') + '</div>' + (page === 'top' ? topSection() : page === 'news'
+  return '<div class="sw">' + sw('news', 'Газета') + sw('log', 'Журнал') + sw('top', 'Рейтинг') + sw('rules', 'Правила') + '</div>' + (page === 'log' ? logSection() : page === 'top' ? topSection() : page === 'news'
     ? '<div class="paper"><h2>Заводской гудок</h2>' + NEWS.map(n => '<article><small>' + n.date + '</small><h3>' + n.title + '</h3><p>' + n.text + '</p></article>').join('') + '</div>'
     : RULES.map((r, i) => '<details class="card rule" ' + (opened.has(100 + i) ? 'open ' : '') + 'ontoggle="toggleP(' + (100 + i) + ',this.open)"><summary><b>' + r[0] + '</b><span>▾</span></summary>' + r[1] + '</details>').join(''));
 }
@@ -395,6 +395,13 @@ function nightCard() {
     + '<label>Начало: <select onchange="doNight(+this.value)">' + Array.from({ length: 24 }, (_, h) => { const u = (h - tz() + 48) % 24; return '<option value="' + u + '"' + (u === chosen ? ' selected' : '') + '>' + String(h).padStart(2, '0') + ':00</option>'; }).join('') + '</select></label></div>';
 }
 function doNight(u) { advance(S, Date.now()); setNight(S, u, Date.now()); save(); render(); }
+let mePage = 'params';
+function setMe(p) { mePage = p; render(); }
+function showParam(i) { tab = 'me'; mePage = 'params'; opened.add(i); render(); document.getElementById('p' + i)?.scrollIntoView(); }
+function meSection() {
+  const sw = (p, n) => '<button class="' + (mePage === p ? 'on' : '') + '" onclick="setMe(\'' + p + '\')">' + n + '</button>';
+  return '<div class="sw">' + sw('params', 'Параметры') + sw('settings', 'Настройки') + '</div>' + (mePage === 'params' ? paramSection() : profileSection());
+}
 function profileSection() {
   const row = (k, v) => '<div class="card row"><span class="weak">' + k + '</span><b>' + v + '</b></div>';
   const next = RANKS.find(r => careerBuilt() < r[0]);
@@ -404,10 +411,10 @@ function profileSection() {
     + (isAdmin ? '<button class="ac" onclick="openAdmin()"><b>Панель администратора</b></button>' : '')
     + notifyCard() + refCard() + nightCard() + '<button class="nw" onclick="askName()">Изменить имя</button><br><button class="nw" onclick="restart()">Начать новое предприятие</button>';
 }
-const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['log', '📋', 'Сводка'], ['news', '📰', 'Газета']];
+const TABS = [['home', '🏭', 'Завод'], ['slot', '🎰', 'Слот'], ['tech', '🛠', 'Техника'], ['deals', '🤝', 'Контракты'], ['info', '📰', 'Информация'], ['me', '👤', 'Профиль']];
 let tab = 'home';
 function go(t) { tab = t; render(); window.scrollTo(0, 0); }
-const navBar = () => '<nav>' + TABS.map(t => '<button class="' + (tab === t[0] ? 'on' : '') + '" onclick="go(\'' + t[0] + '\')"><span>' + t[1] + '</span>' + t[2] + ((t[0] === 'home' && (S.ev || S.jail)) || (t[0] === 'news' && unread()) ? '<em>!</em>' : '') + '</button>').join('') + '</nav>';
+const navBar = () => '<nav>' + TABS.map(t => '<button class="' + (tab === t[0] ? 'on' : '') + '" onclick="go(\'' + t[0] + '\')"><span>' + t[1] + '</span>' + t[2] + ((t[0] === 'home' && (S.ev || S.jail)) || (t[0] === 'info' && unread()) ? '<em>!</em>' : '') + '</button>').join('') + '</nav>';
 function render() {
   const now = Date.now(), o = odds(S), e = ep(month(S)), locked = busy || S.dead || S.ap < 1;
   document.body.classList.toggle('off', !!S.off);
@@ -427,8 +434,7 @@ function render() {
   h += '<div class="ap"><b>Внимание</b>' + Array.from({ length: AP_MAX }, (_, i) => '<span class="d' + (i < Math.floor(S.ap) ? ' on' : '') + '"></span>').join('') + '<span class="weak">' + Math.floor(S.ap) + ' из ' + AP_MAX + '</span></div><div class="weak">Единицы внимания: ваши силы директора. По 1 стоят действие, контракт, полёт и новая техника. Выдаются каждые 4 часа, следующая выдача через <span id="apt">…</span>.</div>';
   h += '<div class="acts">' + ACT_ORDER.filter(k => k !== 'test').map(k => { const a = ACT[k], cost = Math.round(a.c * e.cost); return '<button class="ac" onclick="doAct(\'' + k + '\')"' + (locked || (k === 'gig' && S.jail) ? ' disabled' : '') + '><b>' + a.t + '</b><span>' + (cost ? '−' + cost + ' млрд. ' : '') + a.d + '</span></button>'; }).join('') + '</div>';
   h += '<div class="weak" style="margin-top:6px">Шансы любого действия: повезло ' + pr(o.g) + '%, плохо ' + pr(o.b) + '%, абсурд ' + pr(o.a) + '%. Температура рандома ' + e.t.toFixed(1) + '.</div>';
-  if (tab !== 'home') h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b></div>' : '') + (tab === 'news' ? paperSection() : tab === 'slot' ? slotSection() : tab === 'log' ? paramSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? profileSection() : '');
-  if (tab === 'log') h += logSection();
+  if (tab !== 'home') h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b></div>' : '') + (tab === 'info' ? paperSection() : tab === 'slot' ? slotSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? meSection() : '');
   h += '<details><summary>Как это работает</summary><p>Предприятие живёт само: один игровой месяц равен реальному часу. Деньги, люди, узлы и доверие инстанций убывают всё время, а со временем убывают быстрее. Внимание (до 5 единиц) выдаётся каждые 4 часа. Каждое действие чинит одно и ломает другое. Когда вас нет, решения принимаются без вас и обычно хуже. Раздел «Эволюция техники» даёт постоянные плюсы, но требует содержания, а в новых поколениях прячется зависимость от импорта, которая ударит при ограничениях. Если не развиваться, техника отстанет от эпохи. «Контракты» заменяют внимание обязательствами: они работают без вас, но штрафуют за срыв. Побеждать нечем: вопрос в том, как долго продержитесь.</p></details>';
   if (S.report && !S.dead) {
     const r = S.report, d = r.d, f = v => (v >= 0 ? '+' : '') + Math.round(v);
