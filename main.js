@@ -37,7 +37,7 @@ function saveName() {
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
-Object.assign(window, { doPick, doBuild, setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { setTheme, doPick, doBuild, setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -426,7 +426,15 @@ function setMe(p) { mePage = p; render(); }
 function showParam(i) { tab = 'me'; mePage = 'params'; opened.add(i); render(); document.getElementById('p' + i)?.scrollIntoView(); }
 function meSection() {
   const sw = (p, n) => '<button class="' + (mePage === p ? 'on' : '') + '" onclick="setMe(\'' + p + '\')">' + n + '</button>';
-  return '<div class="sw">' + sw('params', 'Параметры') + sw('settings', 'Настройки') + '</div>' + (mePage === 'params' ? paramSection() : profileSection());
+  return '<div class="sw">' + sw('params', 'Параметры') + sw('settings', 'Настройки') + '</div>' + (mePage === 'params' ? paramSection() : themeCard() + profileSection());
+}
+// Тема: выбор игрока, а пока не выбрана, берётся из Telegram
+function applyTheme() { if (me.theme) document.documentElement.dataset.theme = me.theme; }
+function setTheme(v) { me.theme = v; applyTheme(); save(); render(); }
+function themeCard() {
+  const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  const b = (v, n) => '<button class="' + (cur === v ? 'on' : '') + '" onclick="setTheme(\'' + v + '\')">' + n + '</button>';
+  return '<div class="card"><b>Оформление</b><div class="sw">' + b('light', '☀️ Светлая') + b('dark', '🌙 Тёмная') + '</div></div>';
 }
 function profileSection() {
   const row = (k, v) => '<div class="card row"><span class="weak">' + k + '</span><b>' + v + '</b></div>';
@@ -487,7 +495,7 @@ const raw = await loadSave(KEY);
 try { const o = JSON.parse(raw); if (o && o.v === VERSION && o.S) { S = o.S; rec = o.rec || rec; me = Object.assign(me, o.me); } } catch (e) {}
 if (!S) S = newEnterprise(newSeed(), Date.now());
 advance(S, Date.now()); noteDeath(); save(); render();
-applyStart(!raw); render();
+applyTheme(); applyStart(!raw); render();
 syncNotes();
 let greet = false;
 if (!me.name && tgName()) { me.name = tgName().slice(0, 33); me.since = me.since || Date.now(); save(); render(); greet = true; }

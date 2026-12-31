@@ -6,7 +6,7 @@
 <title>Тамагочи-предприятие</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=PT+Sans+Narrow:wght@400;700&family=PT+Serif:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 <!-- После каждого обновления увеличивайте число v здесь и ниже, иначе телефоны покажут старую версию -->
 <style id="ny-theme">
   /* Временный новогодний фон (после праздников можно просто удалить этот блок <style>) */
@@ -15,10 +15,13 @@
       radial-gradient(circle at 12% 18%, rgba(255, 215, 130, 0.16), transparent 28%),
       radial-gradient(circle at 88% 12%, rgba(160, 215, 255, 0.18), transparent 32%),
       radial-gradient(circle at 50% 100%, rgba(120, 175, 230, 0.14), transparent 40%),
-      linear-gradient(180deg, #0d1b2a 0%, #16293d 55%, #1f364d 100%);
+      linear-gradient(180deg, #dbe7f5 0%, #eceee9 55%, #d5e3f3 100%);
     background-attachment: fixed;
     min-height: 100vh;
   }
+  /* тёмная тема: ночное небо и белый снег */
+  [data-theme="dark"] body { background: linear-gradient(180deg, #0d1b2a 0%, #16293d 55%, #1f364d 100%) fixed; }
+  [data-theme="dark"] .ny-snow span { color: rgba(255, 255, 255, 0.72); }
   .ny-snow {
     position: fixed;
     inset: 0;
@@ -29,7 +32,7 @@
   .ny-snow span {
     position: absolute;
     top: -12px;
-    color: rgba(255, 255, 255, 0.72);
+    color: rgba(80, 130, 190, 0.6);
     font-size: 14px;
     user-select: none;
     animation: ny-fall linear infinite;
@@ -48,10 +51,10 @@
 <script type="importmap">
 {
  "imports": {
-  "./engine.js": "./engine.js?v=10",
-  "./news.js": "./news.js?v=10",
-  "./platform.js": "./platform.js?v=10",
-  "./admin.js": "./admin.js?v=10"
+  "./engine.js": "./engine.js?v=11",
+  "./news.js": "./news.js?v=11",
+  "./platform.js": "./platform.js?v=11",
+  "./admin.js": "./admin.js?v=11"
  }
 }
 </script>
@@ -71,6 +74,6 @@
   <span style="left:93%; animation-duration:15s; animation-delay:-10s; font-size:13px;">❅</span>
 </div>
 <div id="app"></div>
-<script type="module" src="main.js?v=10"></script>
+<script type="module" src="main.js?v=11"></script>
 </body>
 </html>
