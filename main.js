@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, promo, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, evTime, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, promo, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
 import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
 import { loadFailed } from './platform.js';
@@ -468,7 +468,7 @@ function forecast(add) {
         const t = F.tickAt + TICK_MS;
         advance(F, t);
         const type = F.ev && (F.ev.id === 'check' ? 'check' : 'call');
-        if (F.ev && F.ev.id !== ev && pref(type) >= 0) add(t + pref(type) * 6e4, (type === 'check' ? '🔍 Пришла проверка.' : '📞 Вызывают: ' + EVDEF[F.ev.id].t + '.') + ' На решение около часа.');
+        if (F.ev && F.ev.id !== ev && pref(type) >= 0) add(t + pref(type) * 6e4, (type === 'check' ? '🔍 Пришла проверка.' : '📞 Вызывают: ' + EVDEF[F.ev.id].t + '.') + ' На решение ' + evTime(F.ev.id) + '.');
         ev = F.ev && F.ev.id;
         if (F.dead && pref('death') >= 0) add(t + pref('death') * 6e4, '💀 Предприятие закрылось. Загляните за отчётом.');
         if (every && ++gone >= every && !isNight(t, nightStart(S, S.tickAt))) {

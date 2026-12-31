@@ -401,7 +401,12 @@ export const EVDEF = {
 };
 const EV_POOL = ['order', 'supplier', 'engineer', 'ministry', 'grant'];
 export const EV_TICKS = 6;
-function openEvent(S, id) { S.ev = { id, ttl: EV_TICKS, f: {} }; say(S, 'Зовут: ' + EVDEF[id].t + '. На решение около часа.'); }
+// Сколько часов даётся на решение: бумажные дела ждут дольше, аварийные как раньше
+const EV_LONG = ['check', 'ministry', 'grant'];
+export const evHours = id => EV_LONG.includes(id) ? 3 : 1;
+const evTicks = id => EV_TICKS * evHours(id);
+export const evTime = id => evHours(id) === 1 ? 'около часа' : 'около ' + evHours(id) + ' часов';
+function openEvent(S, id) { S.ev = { id, ttl: evTicks(id), f: {} }; say(S, 'Зовут: ' + EVDEF[id].t + '. На решение ' + evTime(id) + '.'); }
 export function choose(S, i) {
   if (S.off) return false;
   if (!S.ev || S.dead) return false; const d = EVDEF[S.ev.id], c = d.ch[i];
@@ -449,7 +454,9 @@ export function setNight(S, start, now) { S.ns = nightStart(S, now); S.nsNext = 
 export const wall = S => S.w == null ? S.t : S.w;
 function tick(S, away) {
   S.w = wall(S) + 1;
-  if (isNight(S.tickAt, nightStart(S, S.tickAt))) { if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX; return; }
+  if (isNight(S.tickAt, nightStart(S, S.tickAt))) { if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX;
+    if (S.ev) S.ev.ttl = evTicks(S.ev.id); // ночью вызов не сгорает: утром на него снова полный срок
+    return; }
   const mo = month(S), h = hardOf(mo), k = 1, d = drift(S), e = ep(mo);
   S.t++;
   const app0 = S.app, T = temp(S);
