@@ -70,20 +70,74 @@ export function poverty(S) {
 export const SPIN_TICKS = 24, SPIN_MAX = 20;
 
 // Испытательный борт и накопление прокрутов. Старые сохранения получают поля здесь.
+// ---------- Программа испытаний: сертификация типа за PROG_H часов ----------
+export const PROG_H = 150, REFUND_H = 100, DEBT = 250, BUILD_TICKS = 12, FLIGHT_H = [2, 5, 8];
+export const certified = S => !!(S.cert && S.cert[S.proj.n]);
+function prog(S) {
+  if (!S.prog || S.prog.n !== S.proj.n) {
+    if (S.prog) { S.tb = { no: 1, none: true, flights: 0, hull: 100, h: 0, log: [] }; S.park = []; S.bh = {}; S.nextNo = 1; }
+    S.prog = { n: S.proj.n, h: S.prog ? 0 : Math.floor(S.proj.p * PROG_H / 100) };
+  }
+  return S.prog;
+}
 export function slot(S) {
-  if (!S.tb) { S.tb = { no: 1, flights: 0, hull: 100, log: [] }; S.spins = 1; S.spinT = wall(S); }
+  if (!S.tb) { S.tb = { no: 1, none: true, flights: 0, hull: 100, h: 0, log: [] }; S.spins = 1; S.spinT = wall(S); }
+  prog(S); if (S.tb.h == null) S.tb.h = 0;
+  if (!S.park) { // переход на несколько бортов
+    S.park = []; S.bh = {}; S.nextNo = S.tb.none ? S.tb.no : S.tb.no + 1;
+    if (!S.tb.none) S.bh[S.tb.no] = S.tb.h;
+    if (S.tb.prevH) S.bh[S.tb.no - 1] = S.tb.prevH;
+  }
+  // деньги возвращаются построенным бортам: 1, 4, 7… сразу, остальным после 100 ч у предыдущего
+  for (const b of boards(S)) if (!b.paid && b.cost && wall(S) >= (b.ready || 0) && freeBoard(S, b.no)) { b.paid = true; S.money += b.cost; say(S, 'Борт №' + b.no + ': ' + b.cost + ' млрд возмещены.'); }
   while (wall(S) - S.spinT >= SPIN_TICKS) { S.spinT += SPIN_TICKS; S.spins = Math.min(SPIN_MAX, S.spins + 1); }
   return S.tb;
 }
+export const boardReady = S => { const b = slot(S); return !b.none && wall(S) >= (b.ready || 0); };
+export const buildCost = S => Math.round(20 * ep(month(S)).cost);
+export const funded = no => no % 3 === 1; // НИОКР возмещает борта 1, 4, 7…
+export const freeBoard = (S, no) => funded(no) || ((S.bh || {})[no - 1] || 0) >= REFUND_H;
+export const boards = S => [...(S.tb.none ? [] : [S.tb]), ...(S.park || [])].sort((a, b) => a.no - b.no);
+// Мест под борты: сразу одно, второе после 40 ч программы, третье после 80 ч
+export const BOARD_STEP = 40, BOARD_MAX = 3;
+export const boardLimit = S => Math.min(BOARD_MAX, 1 + Math.floor(prog(S).h / BOARD_STEP));
+export function buildBoard(S) {
+  slot(S);
+  const cost = buildCost(S), no = S.nextNo;
+  if (S.off || S.dead || certified(S) || boards(S).length >= boardLimit(S) || S.money - cost < -DEBT) return false;
+  S.money -= cost; S.nextNo++;
+  const b = { no, flights: 0, hull: 100, h: 0, cost, ready: wall(S) + BUILD_TICKS, log: S.tb.log };
+  if (S.tb.none) S.tb = b; else S.park.push(b);
+  say(S, 'Заложен испытательный борт №' + no + ', −' + cost + ' млрд.' + (freeBoard(S, no) ? ' Деньги вернутся по окончании постройки.' : ''));
+  return true;
+}
+export function pickBoard(S, no) {
+  const i = (S.park || []).findIndex(b => b.no === no); if (i < 0) return;
+  const next = S.park.splice(i, 1)[0];
+  if (!S.tb.none) S.park.push(S.tb);
+  next.log = S.tb.log; S.tb = next;
+}
+function logHours(S, h) {
+  const b = S.tb, g = prog(S); b.h += h; S.bh[b.no] = b.h; g.h = Math.min(PROG_H, g.h + h);
+  if (g.h >= PROG_H) { (S.cert = S.cert || {})[S.proj.n] = true; S.proj.p = 99.99; gain(S, 20); say(S, 'Самолёт «' + S.proj.n + '» сертифицирован: ' + PROG_H + ' ч отлётаны.'); }
+}
+function writeOff(S) {
+  const b = S.tb; say(S, 'Испытательный борт №' + b.no + ' списан.');
+  const park = S.park || [];
+  if (park.length) { const i = Math.max(0, park.findIndex(x => wall(S) >= (x.ready || 0))), next = park.splice(i, 1)[0]; next.log = b.log; S.tb = next; }
+  else S.tb = { no: S.nextNo, none: true, flights: 0, hull: 100, h: 0, log: b.log };
+}
 export function spin(S) {
   if (S.off) return false;
-  const b = slot(S); if (S.dead || S.spins < 1) return false;
-  S.spins--; S.money -= Math.round(3 * ep(month(S)).cost);
-  const p = S.proj.p, lost = S.lost || 0; flight(S); b.flights++; S.app += 1;
-  const d = S.proj.p - p, red = S.reels[0] === S.reels[1] && RED.includes(S.reels[0]);
-  b.hull = Math.max(0, b.hull - (red ? 35 : d < 0 ? 20 : d < 4 ? 8 : 3));
-  b.log.unshift([b.no, b.flights, red ? 'красный отказ' : d < 0 ? 'тяжёлый отказ' : d < 4 ? 'замечания' : 'чисто']); b.log = b.log.slice(0, 6);
-  if ((S.lost || 0) > lost || b.hull <= 0) { say(S, 'Испытательный борт №' + b.no + ' списан. Выкатываем №' + (b.no + 1) + '.'); S.tb = { no: b.no + 1, flights: 0, hull: 100, log: b.log }; }
+  const b = slot(S); if (S.dead || S.spins < 1 || certified(S) || !boardReady(S)) return false;
+  S.spins--;
+  const lost = S.lost || 0; flight(S); b.flights++; S.app += 1;
+  const red = S.reels[0] === S.reels[1] && RED.includes(S.reels[0]), sev = S.reels.reduce((a, r) => a + (FAILS.find(f => f[0] === r) || [0, 3])[1], 0) + (ep(month(S)).t > 1.2 ? 1 : 0);
+  const h = red ? 0 : sev <= 6 ? 5 : 2;
+  b.hull = Math.max(0, b.hull - (red ? 35 : sev > 6 ? 20 : sev > 4 ? 8 : 3));
+  b.log.unshift([b.no, b.flights, (red ? 'красный отказ' : sev > 6 ? 'тяжёлый отказ' : sev > 4 ? 'замечания' : 'чисто') + ', +' + h + ' ч']); b.log = b.log.slice(0, 6);
+  if (h) logHours(S, h);
+  if ((S.lost || 0) > lost || b.hull <= 0) writeOff(S);
   clampAll(S); if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
   return true;
 }
@@ -103,15 +157,16 @@ export const fieldRisk = (S, i) => Math.min(.7, FLIGHTS[i].risk * temp(S) * (1 +
 export function testFlight(S, i) {
   if (S.off) return false;
   const f = FLIGHTS[i], b = slot(S), cost = flightCost(S, i);
-  if (!f || S.dead || S.ap < 1 || S.money < cost || S.parts < f.parts) return false;
+  if (!f || S.dead || certified(S) || !boardReady(S) || (!S.half && S.ap < 1) || S.money - cost < -DEBT || S.parts < f.parts) return false;
   const risk = fieldRisk(S, i), field = nxt(S) < risk, soft = buffered(S) ? 3 : 1;
-  S.ap -= 1; S.money -= cost; S.parts -= f.parts; S.app += 1; b.flights++;
+  if (S.half) S.half = false; else { S.ap -= 1; S.half = true; } // одно внимание на два вылета
+  S.money -= cost; S.parts -= f.parts; S.app += 1; b.flights++;
   if (field) {
     b.hull -= 50; S.money -= 15 / soft; S.parts -= 8 / soft; S.favor -= 5 / soft; S.proj.p -= 8 / soft; gain(S, 1);
     say(S, 'Борт №' + b.no + ' сел в поле (' + f.n.toLowerCase() + '). Коровы не пострадали, бюджет пострадал.');
-  } else { S.proj.p += f.p; b.hull -= i * 3 + 1; if (i === 2) gain(S, 8); say(S, 'Борт №' + b.no + ': ' + f.n.toLowerCase() + ' пройдены, проект +' + f.p + '%.'); }
+  } else { logHours(S, FLIGHT_H[i]); b.hull -= i * 3 + 1; if (i === 2) gain(S, 8); say(S, 'Борт №' + b.no + ': ' + f.n.toLowerCase() + ' пройдены, +' + FLIGHT_H[i] + ' ч.'); }
   b.log.unshift([b.no, b.flights, field ? 'сел в поле' : f.n.toLowerCase()]); b.log = b.log.slice(0, 6);
-  if (b.hull <= 0) { S.lost = (S.lost || 0) + 1; say(S, 'Борт №' + b.no + ' списан. Выкатываем следующий.'); S.tb = { no: b.no + 1, flights: 0, hull: 100, log: b.log }; }
+  if (b.hull <= 0) { S.lost = (S.lost || 0) + 1; writeOff(S); }
   clampAll(S); if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
   return field ? 'field' : 'ok';
 }
@@ -145,7 +200,7 @@ const KIND = { n: 'нормально', g: 'повезло', b: 'плохо', a:
 const say = (S, t) => { S.log.unshift(fmt(month(S)) + ': ' + t); S.log = S.log.slice(0, 300); if (S._lines) S._lines.push(t); };
 export const odds = S => { const t = ep(month(S)).t, b = Math.min(.45, .18 * t), a = Math.min(.15, .05 * t), g = clamp(.22 / t, .1, .35); return { g, b, a, n: 1 - g - b - a }; };
 const fate = S => { const o = odds(S), r = nxt(S); return r < o.a ? 'a' : r < o.a + o.b ? 'b' : r < o.a + o.b + o.g ? 'g' : 'n'; };
-const clampAll = S => { S.people = clamp(S.people, 0, 100); S.parts = clamp(S.parts, 0, 100); S.favor = clamp(S.favor, 0, 100); S.app = clamp(S.app, 0, 100); S.imp = clamp(S.imp, 0, 100); S.proj.p = clamp(S.proj.p, 0, 99.99); S.ap = clamp(S.ap, 0, AP_MAX); };
+const clampAll = S => { S.people = clamp(S.people, 0, 100); S.parts = clamp(S.parts, 0, 100); S.favor = clamp(S.favor, 0, 100); S.app = clamp(S.app, 0, 100); S.imp = clamp(S.imp, 0, 100); S.proj.p = certified(S) ? clamp(S.proj.p, 0, 99.99) : Math.min(99.99, prog(S).h * 100 / PROG_H); S.ap = clamp(S.ap, 0, AP_MAX); };
 export const Q = S => S.money > 0 ? Math.max(.25, Math.min(S.people, S.parts) / 100) * (S.jail ? .7 : 1) : .12;
 
 // ---------- Эволюция техники ----------
@@ -257,7 +312,7 @@ function contractsTick(S, e) {
 }
 
 // ---------- Действия игрока (стоят единицу внимания) ----------
-export const ACT_ORDER = ['hire', 'parts', 'favor', 'gig', 'test', 'pray'];
+export const ACT_ORDER = ['hire', 'parts', 'favor', 'gig', 'pray'];
 export const ACT = {
   hire: { t: 'Нанять людей', c: 5, d: 'Люди +12 и обычный набор проблем.', fx: {
     n: S => { S.people += 12; return 'Набрали инженеров. Люди +12.'; },
@@ -295,9 +350,9 @@ function flight(S) {
     say(S, '[' + T + '] КРАСНЫЙ ОТКАЗ: ' + red + '.' + (soft > 1 ? ' Лётчики ещё не облетали, а приказ уже есть: так бывает в январе.' : '')); return;
   }
   const sev = f.reduce((a, x) => a + x[1], 0) + (ep(month(S)).t > 1.2 ? 1 : 0), n = S.proj.n + ': ';
-  if (sev <= 4) { S.proj.p += 6; say(S, '[повезло] ' + n + 'испытания прошли чисто. +6%.'); return; }
-  else if (sev <= 6) { S.proj.p += 2; S.money -= 3; say(S, '[нормально] ' + n + 'замечания комиссии. +2%, −3 млрд.'); }
-  else { S.proj.p -= 4; S.money -= 10; say(S, '[плохо] ' + n + 'тяжёлый отказ. −4%, −10 млрд.'); if (rnd(S, 4) === 0) { S.lost = (S.lost || 0) + 1; gain(S, 1); S.proj.p -= 12; S.money -= 25; say(S, '[абсурд] Посадка в поле. Опытный образец потерян: −12%, −25 млрд.'); } }
+  if (sev <= 4) { S.proj.p += 6; say(S, '[повезло] ' + n + 'испытания прошли чисто. +5 ч.'); return; }
+  else if (sev <= 6) { S.proj.p += 2; S.money -= 3; say(S, '[нормально] ' + n + 'замечания комиссии. +5 ч, −3 млрд.'); }
+  else { S.proj.p -= 4; S.money -= 10; say(S, '[плохо] ' + n + 'тяжёлый отказ. +2 ч, −10 млрд.'); if (rnd(S, 4) === 0) { S.lost = (S.lost || 0) + 1; gain(S, 1); S.proj.p -= 12; S.money -= 25; say(S, '[абсурд] Посадка в поле. Опытный образец потерян: −25 млрд.'); } }
 }
 export function act(S, k) {
   if (S.off) return false;
@@ -406,7 +461,7 @@ function tick(S, away) {
   // производство: упирается в самое слабое звено
   const m = mods(S);
   S.proj.p += 100 / S.proj.T * Q(S) * m.speed;
-  if (S.proj.p >= 100) {
+  if (S.proj.p >= 100 && certified(S)) {
     const c = S.contracts.find(x => x.taken && x.kind === 'sell' && x.left > 0), inc = c ? c.per : Math.round(S.proj.price * e.inc * m.price);
     S.money += inc; S.built++; gain(S, 15); S.app += 3; S.favor += 4; say(S, 'Сдан самолёт «' + S.proj.n + '»' + (c ? ' по контракту «' + c.cust + '»' : '') + '. +' + inc + ' млрд, инстанции +4.');
     if (c && --c.left <= 0) { gain(S, 20); S.favor += 6; S.contracts = S.contracts.filter(x => x !== c); say(S, 'Контракт «' + c.cust + '» выполнен: поставлено ' + c.n + '. Инстанции +6.'); }
@@ -428,7 +483,7 @@ function tick(S, away) {
   clampAll(S);
   if (mo < 12) S.app = app0;
   if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); }
-  if (S.money < -80) die(S, 'bankrupt', 'Банкротство: долги больше, чем может вынести предприятие.');
+  if (S.money < -DEBT) die(S, 'bankrupt', 'Банкротство: долги больше, чем может вынести предприятие.');
   else if (S.people <= 0) die(S, 'empty', 'КБ опустело: некому работать.');
   else { S.zeroFavor = S.favor <= 0 ? (S.zeroFavor | 0) + 1 : 0; if (S.zeroFavor >= 72) die(S, 'closed', 'Предприятие закрыто решением инстанций: доверия не осталось.'); }
 }

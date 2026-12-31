@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
 import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
 import { openAdmin } from './admin.js';
@@ -36,7 +36,7 @@ function saveName() {
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
-Object.assign(window, { setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { doPick, doBuild, setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -174,12 +174,27 @@ function slotSection() {
   const b = slot(S), mins = (SPIN_TICKS - (wall(S) - S.spinT)) * 10;
   return '<div class="cab"><h2>Ёбаный рандом</h2><div class="sub2">побеждают простейшие</div>'
     + '<div class="rl">' + S.reels.map(r => '<div class="reel">' + r + '</div>').join('') + '</div>'
-    + '<button class="lever" onclick="doSpin()"' + (busy || S.dead || S.spins < 1 ? ' disabled' : '') + '>Дёргать: лётные испытания! −' + Math.round(3 * ep(month(S)).cost) + ' млрд</button>'
+    + '<button class="lever" onclick="doSpin()"' + (busy || S.dead || S.spins < 1 || certified(S) || !boardReady(S) ? ' disabled' : '') + '>Дёргать: лётные испытания! Бесплатно</button>'
     + '<div class="sub2">Накоплено прокрутов: <b>' + S.spins + '</b> из ' + SPIN_MAX + '. ' + (S.spins >= SPIN_MAX ? 'Запас полон, новые сгорают.' : 'Следующий через ' + Math.floor(mins / 60) + ' ч ' + mins % 60 + ' мин.') + '</div></div>'
-    + '<div class="card"><div class="t"><b>Испытательный борт №' + b.no + '</b><span class="weak">' + S.proj.n + '</span></div><div class="weak">Полётов: ' + b.flights + '. Ресурс борта: ' + b.hull + '%</div><div class="bar"><i style="width:' + b.hull + '%"></i></div></div>'
-    + '<button class="ac alt fl" onclick="openBoard()"><b>Открыть борт: полёты и сведения</b><span>Никто не гарантирует, что самолёт не сядет в поле.</span></button>'
+    + boardCard(b)
     + '<h2>Полётный лист</h2>' + (b.log.length ? b.log.map(l => '<div class="card row"><span>Борт №' + l[0] + ', полёт ' + l[1] + '</span><b>' + l[2] + '</b></div>').join('') : '<div class="weak">Борт ещё не летал.</div>');
 }
+function boardCard(b) {
+  const head = '<div class="card"><div class="t"><b>' + S.proj.n + '</b><span class="weak">' + (certified(S) ? 'сертифицирован' : S.prog.h + ' из ' + PROG_H + ' ч') + '</span></div>';
+  if (certified(S)) return head + '<div class="weak">Испытания пройдены, завод строит серию.</div></div>';
+  const list = boards(S), max = boardLimit(S), no = S.nextNo;
+  let h = head + '<div class="bar"><i style="width:' + S.prog.h * 100 / PROG_H + '%"></i></div><div class="weak">Бортов: ' + list.length + ' из ' + max
+    + (max < BOARD_MAX ? '. Ещё одно место после ' + max * BOARD_STEP + ' ч программы.' : '.') + '</div></div>';
+  h += list.map(x => '<div class="card row"><span><b>№' + x.no + (x.no === b.no ? ' (выбран)' : '') + '</b><br><small class="weak">'
+    + (wall(S) < (x.ready || 0) ? 'строится, ещё ' + (x.ready - wall(S)) * 10 + ' мин' : 'налёт ' + x.h + ' ч, ресурс ' + x.hull + '%') + (x.paid ? ', возмещён' : '') + '</small></span>'
+    + (x.no === b.no ? '' : '<button class="nw" onclick="doPick(' + x.no + ')">Выбрать</button>') + '</div>').join('');
+  if (list.length < max) h += '<button class="ac" onclick="doBuild()"' + (S.dead || S.off || S.money - buildCost(S) < -250 ? ' disabled' : '') + '><b>Строить борт №' + no + ': −' + buildCost(S) + ' млрд</b><span>'
+    + (freeBoard(S, no) ? 'Бесплатный: деньги вернутся после постройки.' : 'Вернут, когда №' + (no - 1) + ' налетает ' + REFUND_H + ' ч.') + '</span></button>';
+  if (boardReady(S)) h += '<button class="ac alt fl" onclick="openBoard()"><b>Открыть борт №' + b.no + ': полёты и сведения</b><span>Никто не гарантирует, что самолёт не сядет в поле.</span></button>';
+  return h;
+}
+function doPick(no) { advance(S, Date.now()); pickBoard(S, no); touch(S, Date.now()); save(); render(); }
+function doBuild() { advance(S, Date.now()); if (buildBoard(S)) { touch(S, Date.now()); save(); } render(); }
 function doFlight(i) {
   advance(S, Date.now()); const r = testFlight(S, i); if (!r) return render();
   touch(S, Date.now()); save(); buzz(r === 'field' ? 'heavy' : 'light'); render(); openBoard();
@@ -201,8 +216,8 @@ function openContract(id, sure) {
 function doCancel(id) { advance(S, Date.now()); cancelContract(S, id); touch(S, Date.now()); save(); closeModal(); render(); }
 function openBoard() {
   const b = slot(S), mine = b.log.filter(l => l[0] === b.no);
-  modal('<h3>Испытательный борт №' + b.no + '</h3><p>' + S.proj.n + ', ' + S.proj.kb + '. Готовность проекта ' + Math.floor(S.proj.p) + '%.</p><p>Полётов: ' + b.flights + '. Ресурс: <b>' + b.hull + '%</b>. Чем меньше ресурс, тем выше риск. При нуле борт списывают.</p><p class="weak">1 внимание за полёт (сейчас ' + Math.floor(S.ap) + ').</p>'
-    + FLIGHTS.map((f, i) => '<button class="ac alt fl" onclick="doFlight(' + i + ')"' + (S.dead || S.ap < 1 || S.money < flightCost(S, i) || S.parts < f.parts ? ' disabled' : '') + '><b>' + f.n + ': проект +' + f.p + '%</b><span>−' + flightCost(S, i) + ' млрд' + (f.parts ? ', узлы −' + f.parts : '') + '. Риск сесть в поле: ' + Math.round(fieldRisk(S, i) * 100) + '%</span></button>').join('')
+  modal('<h3>Испытательный борт №' + b.no + '</h3><p>' + S.proj.n + ', ' + S.proj.kb + '. Готовность проекта ' + Math.floor(S.proj.p) + '%.</p><p>Полётов: ' + b.flights + '. Ресурс: <b>' + b.hull + '%</b>. Чем меньше ресурс, тем выше риск. При нуле борт списывают.</p><p class="weak">1 внимание на два вылета (сейчас ' + Math.floor(S.ap) + (S.half ? ', следующий вылет уже оплачен' : '') + ').</p>'
+    + FLIGHTS.map((f, i) => '<button class="ac alt fl" onclick="doFlight(' + i + ')"' + (S.dead || (!S.half && S.ap < 1) || S.money - flightCost(S, i) < -250 || S.parts < f.parts ? ' disabled' : '') + '><b>' + f.n + ': +' + FLIGHT_H[i] + ' ч</b><span>−' + flightCost(S, i) + ' млрд' + (f.parts ? ', узлы −' + f.parts : '') + '. Риск сесть в поле: ' + Math.round(fieldRisk(S, i) * 100) + '%</span></button>').join('')
     + '<p>' + (mine.length ? mine.map(l => 'Полёт ' + l[1] + ': ' + l[2]).join('<br>') : 'Этот борт ещё не летал.') + '</p><button class="nw" onclick="closeModal()">Закрыть</button>');
 }
 function doSpin() {
@@ -215,7 +230,7 @@ function doSpin() {
   }, 80);
 }
 const PARAMS = [
-  ['Деньги', 0, 'Тратятся на действия и сами утекают на содержание. Приходят за сданные самолёты, контракты и халтуру. Долг больше 80 млрд означает банкротство.'],
+  ['Деньги', 0, 'Тратятся на действия и сами утекают на содержание. Приходят за сданные самолёты, контракты и халтуру. Долг больше 250 млрд означает банкротство.'],
   ['Люди', 1, 'Коллектив постепенно расходится. Стройка идёт по самому слабому звену, при нуле людей КБ закрывается.'],
   ['Узлы', 2, 'Запас комплектующих. Расходуется на производство и контракты. Мало узлов: самолёт строится медленно.'],
   ['Инстанции', 3, 'Доверие начальства. Если держится на нуле 12 часов, предприятие закрывают.'],
