@@ -293,7 +293,6 @@ async function loadTop() {
         if (!r.ok) throw new Error(r.status);
         top = await r.json(); topNote = '';
         reward(top.refs);
-        // Уведомление о засчитывании реферала на сервере
         if (top.refClaimed) {
             notice('Реферал засчитан', 'Ваш друг впервые вышел на работу. Награда пригласившему начислена.');
         }
@@ -332,16 +331,13 @@ function applyStart() {
     const my = String(tgUser());
     if (!tgUser() || !inviter || inviter === my) return;
     if (kind !== 'ref') return;
-    // Если уже когда-то записали пригласившего — не трогаем (бонус уже получен)
     if (me.by) return;
 
     const now = Date.now();
     const isPromo = promo(now);
     const isApology = now < APOLOGY_CUTOFF;
-    // Стандартные подъёмные: 20 млрд + 10 узлов (×2 во время новогодней акции)
     const baseMoney = 20 * (isPromo ? 2 : 1);
     const baseParts = 10 * (isPromo ? 2 : 1);
-    // Извинительный бонус до 23:00 МСК 31.12.2026 — за сломанную систему
     const apologyMoney = isApology ? 20 : 0;
     const apologyParts = isApology ? 10 : 0;
 
@@ -349,9 +345,6 @@ function applyStart() {
     S.money += baseMoney + apologyMoney;
     S.parts = Math.min(100, S.parts + baseParts + apologyParts);
     S.ap = AP_MAX;
-
-    const totalMoney = baseMoney + apologyMoney;
-    const totalParts = baseParts + apologyParts;
 
     let text = '+' + baseMoney + ' млрд, +' + baseParts + ' узлов и полный запас внимания.';
     if (isApology) {
@@ -406,7 +399,7 @@ function schedule() {
     const now = Date.now(), start = nightStart(S, now), list = [];
     const awake = t => { while (isNight(t, start)) t += TICK_MS; return t; };
     const after = k => { let t = S.tickAt; for (let i = 0; i < k && i < 2000; ) { t += TICK_MS; if (!isNight(t, start)) i++; } return t; };
-    const gap = document.visibilityState === 'hidden' ? 0 : 6e5;
+    const gap = 0; // мгновенная отправка — сервер сам разберётся с лимитами
     const add = (t, text) => { if (t > now + gap) list.push({ at: awake(t), text }); };
     if (me.testAt > now) list.push({ at: me.testAt, text: '🔧 Проверка связи: уведомления КБ работают.' });
     if (S.dead) return list;
@@ -472,12 +465,26 @@ function forecast(add) {
     }
 }
 
+// ---------- Лента событий для админки ----------
+// Отправляем на сервер только те строки журнала, которых ещё не отправляли.
+// me.sent хранит последние 10 отправленных записей; при рестарте журнала
+// новые записи не совпадут со старыми и уйдут как свежие.
+function newFeed() {
+    const sent = me.sent || [], fresh = S.log.slice(0, 10).filter(t => !sent.includes(t));
+    me.sent = S.log.slice(0, 10);
+    return fresh;
+}
+
 let syncTimer = 0;
 function syncNotes(delay = 4000) {
     if (!SERVER || !getInitData() || me.notify == null) return;
     clearTimeout(syncTimer);
     const post = () => {
-        fetch(SERVER + '/notify', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), items: me.notify ? schedule() : [] }) }).catch(() => {});
+        const feed = newFeed();
+        // Пишем сохранение напрямую, без save(): иначе save() снова вызовет
+        // syncNotes() и получится бесконечный цикл таймеров
+        writeSave(KEY, JSON.stringify({ v: VERSION, S, rec, me }));
+        fetch(SERVER + '/notify', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), items: me.notify ? schedule() : [], feed }) }).catch(() => {});
     };
     if (delay) syncTimer = setTimeout(post, delay); else post();
 }
