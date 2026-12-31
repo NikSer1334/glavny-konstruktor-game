@@ -388,11 +388,16 @@ function reward(n) {
 // ---------- Бонус за присоединение задним числом: всем, кто пришёл до 1 января ----------
 const JOINED_BEFORE = Date.UTC(2027, 0, 1);
 function giftJoin() {
-    if (me.joinBonus || loadFailed || !me.since || me.since >= JOINED_BEFORE || S.dead) return;
-    me.joinBonus = true; slot(S);
-    S.money += 20; S.parts = Math.min(100, S.parts + 10); S.ap = AP_MAX;
-    S.log.unshift('Бонус за присоединение к игре: +20 млрд, +10 узлов, полный запас внимания.'); save(); render();
-    if (!document.getElementById('modal')) modal('<h3>🎁 Спасибо, что вы с нами с самого начала</h3><p>+20 млрд, +10 узлов и полный запас внимания.</p><button class="ac" onclick="closeModal()"><b>Принять</b></button>');
+    if (loadFailed || !me.since || me.since >= JOINED_BEFORE || S.dead || (me.joinBonus && me.joinBonus2)) return;
+    slot(S);
+    let money = 0, parts = 0; const got = [];
+    if (!me.joinBonus) { me.joinBonus = true; money += 20; parts += 10; S.ap = AP_MAX; got.push('полный запас внимания'); }
+    // добавка отдельным флагом: дойдёт и до тех, кто первую часть уже получил
+    if (!me.joinBonus2) { me.joinBonus2 = true; money += 60; parts += 30; S.app = Math.max(0, S.app - 10); got.push('аппетит −10'); }
+    S.money += money; S.parts = Math.min(100, S.parts + parts);
+    const text = '+' + money + ' млрд, +' + parts + ' узлов, ' + got.join(', ') + '.';
+    S.log.unshift('Бонус за присоединение к игре: ' + text); save(); render();
+    if (!document.getElementById('modal')) modal('<h3>🎁 Спасибо, что вы с нами с самого начала</h3><p>' + text + '</p><button class="ac" onclick="closeModal()"><b>Принять</b></button>');
 }
 
 // ---------- Новогодняя акция ----------
