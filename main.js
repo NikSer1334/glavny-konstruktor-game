@@ -1,6 +1,7 @@
 import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
 import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
+import { loadFailed } from './platform.js';
 import { openAdmin } from './admin.js';
 
 const KEY = 'gk_tama_v1';
@@ -479,7 +480,8 @@ applyStart(!raw); render();
 syncNotes();
 let greet = false;
 if (!me.name && tgName()) { me.name = tgName().slice(0, 33); me.since = me.since || Date.now(); save(); render(); greet = true; }
-if (!me.name) askName();
+if (loadFailed) modal('<h3>Сохранение не загрузилось</h3><p>Похоже, плохая связь. Ваш прогресс не тронут: закройте игру и откройте снова. Всё, что сделано сейчас, не сохранится.</p><button class="ac" onclick="location.reload()"><b>Повторить</b></button>');
+else if (!me.name) askName();
 loadTop();
 if (pending) { const p = pending; if (me.name) modal(p); else window.afterName = p; }
 else if (greet) modal('<h3>Добро пожаловать, ' + esc(me.name) + '!</h3><p>Имя конструктора взято из Telegram. Изменить его можно в любой момент: нажмите на имя в шапке, затем «Изменить имя».</p><button class="ac" onclick="closeModal()"><b>Принять должность</b></button><button class="nw" onclick="askName()">Изменить сейчас</button>');
