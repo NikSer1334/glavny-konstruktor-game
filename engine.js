@@ -71,6 +71,8 @@ export const SPIN_TICKS = 24, SPIN_MAX = 20;
 
 // Испытательный борт и накопление прокрутов. Старые сохранения получают поля здесь.
 // ---------- Программа испытаний: сертификация типа за PROG_H часов ----------
+// Новогодняя акция: с 31 декабря 2026 по 7 января 2027 включительно, по Москве
+export const promo = ms => ms >= Date.UTC(2026, 11, 30, 21) && ms < Date.UTC(2027, 0, 7, 21);
 export const PROG_H = 150, REFUND_H = 100, DEBT = 250, BUILD_TICKS = 12, FLIGHT_H = [2, 5, 8];
 export const certified = S => !!(S.cert && S.cert[S.proj.n]);
 function prog(S) {
@@ -453,8 +455,8 @@ function tick(S, away) {
   const app0 = S.app, T = temp(S);
   if (S.t % 6 === 0) { gain(S, 2); remember(S); }
   if (S.t % 18 === 0) { // квартальная премия: прогресс = среднее Выживаемости и Эффективности
-    const p = score(S).progress, b = Math.round(p / 10);
-    if (b > 0) { S.money += b; say(S, 'Квартальная премия: +' + b + ' млрд (прогресс ' + p + ').'); }
+    const p = score(S).progress, b = Math.round(p / 10) * (promo(S.tickAt) ? 2 : 1);
+    if (b > 0) { S.money += b; say(S, (promo(S.tickAt) ? 'Новогодняя двойная квартальная премия: +' : 'Квартальная премия: +') + b + ' млрд (прогресс ' + p + ').'); }
   }
   slot(S);
   if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX;

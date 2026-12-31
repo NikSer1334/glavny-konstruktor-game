@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, promo, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
 import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
 import { loadFailed } from './platform.js';
@@ -33,7 +33,7 @@ function askName() {
 function saveName() {
   const v = document.getElementById('nm').value.trim().slice(0, 33);
   if (!v) { document.getElementById('nm').focus(); return; }
-  me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render(); loadTop();
+  me.name = v; me.since = me.since || Date.now(); save(); closeModal(); render(); loadTop(); giftNY();
   if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
@@ -290,25 +290,35 @@ const link = p => 'https://t.me/' + BOT + '?startapp=' + p;
 function applyStart(isNew) {
   const [kind, a, b] = startParam().split('_'), my = String(tgUser()); if (!tgUser() || !a || a === my) return;
   if (kind === 'ref' && isNew && !me.by) {
-    me.by = a; S.money += 20; S.parts = Math.min(100, S.parts + 10); S.ap = AP_MAX;
-    notice('Подъёмные по приглашению', '+20 млрд, +10 узлов и полный запас внимания.');
+    const x = promo(Date.now()) ? 2 : 1;
+    me.by = a; S.money += 20 * x; S.parts = Math.min(100, S.parts + 10 * x); S.ap = AP_MAX;
+    notice('Подъёмные по приглашению', '+' + 20 * x + ' млрд, +' + 10 * x + ' узлов и полный запас внимания.');
   }
   save();
 }
 let pending = null;
 const notice = (t, x) => { pending = '<h3>' + t + '</h3><p>' + x + '</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>'; };
-function invite() { share(link('ref_' + tgUser()), 'Приходи строить самолёты в «Главный конструктор». Новичку подъёмные: 20 млрд и узлы.'); }
+function invite() { share(link('ref_' + tgUser()), 'Приходи строить самолёты в «Главный конструктор». ' + (promo(Date.now()) ? 'До 7 января подъёмные двойные: 40 млрд и узлы.' : 'Новичку подъёмные: 20 млрд и узлы.')); }
 function refCard() {
   if (!BOT || !tgUser()) return '<div class="card"><b>Пригласить друга</b><div class="weak">Работает внутри Telegram, когда настроено имя бота.</div></div>';
-  return '<div class="card"><b>Пригласить друга</b><div class="weak">Другу: 20 млрд и 10 узлов. Вам за каждого: 15 млрд и прокрут, начисляются сами, когда друг впервые зайдёт. Получено: ' + paid() + ' из ' + REF_MAX + '.</div><button class="ac" onclick="invite()"><b>Отправить приглашение</b></button></div>';
+  return '<div class="card"><b>Пригласить друга</b><div class="weak">' + (promo(Date.now()) ? '<b>До 7 января всё двойное.</b> Другу: 40 млрд и 20 узлов. Вам за каждого: 30 млрд и 2 прокрута,' : 'Другу: 20 млрд и 10 узлов. Вам за каждого: 15 млрд и прокрут,') + ' начисляются сами, когда друг впервые зайдёт. Получено: ' + paid() + ' из ' + REF_MAX + '.</div><button class="ac" onclick="invite()"><b>Отправить приглашение</b></button></div>';
 }
 const paid = () => me.paid == null ? (me.refs || []).length : me.paid;
 function reward(n) {
   n = Math.min(REF_MAX, n || 0); const k = n - paid(); if (k <= 0 || S.dead) return;
-  slot(S); S.money += 15 * k; S.spins = Math.min(SPIN_MAX, S.spins + k); me.paid = n; save(); render();
-  modal('<h3>Друзья вышли на работу: ' + k + '</h3><p>+' + 15 * k + ' млрд и прокруты слота.</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>');
+  const x = promo(Date.now()) ? 2 : 1;
+  slot(S); S.money += 15 * k * x; S.spins = Math.min(SPIN_MAX, S.spins + k * x); me.paid = n; save(); render();
+  modal('<h3>Друзья вышли на работу: ' + k + '</h3><p>+' + 15 * k * x + ' млрд и прокруты слота.</p><button class="ac" onclick="closeModal()"><b>Принято</b></button>');
 }
 
+// ---------- Новогодняя акция ----------
+function giftNY() {
+  if (!promo(Date.now()) || me.gift || loadFailed || !me.name || S.dead) return;
+  me.gift = true; slot(S);
+  S.money += 30; S.parts = Math.min(100, S.parts + 20); S.spins = Math.min(SPIN_MAX, S.spins + 5);
+  S.log.unshift('Новогодний подарок: +30 млрд, +20 узлов, +5 прокрутов.'); save(); render();
+  if (!document.getElementById('modal')) modal('<h3>🎄 С наступающим!</h3><p>+30 млрд, +20 узлов, +5 прокрутов.</p><p>До 7 января квартальная премия и награды за друзей удвоены.</p><button class="ac" onclick="closeModal()"><b>Принять подарок</b></button>');
+}
 // ---------- Уведомления в боте ----------
 function schedule() {
   const now = Date.now(), start = nightStart(S, now), list = [];
@@ -435,6 +445,7 @@ function render() {
   const now = Date.now(), o = odds(S), e = ep(month(S)), locked = busy || S.dead || S.ap < 1;
   document.body.classList.toggle('off', !!S.off);
   let h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b><div>Завод стоит ' + nightText(nightStart(S, Date.now())) + ': ничего не тратится и не горит, действия закрыты.</div></div>' : '') + planCard();
+  if (promo(Date.now())) h += '<div class="card"><b>🎄 Новогодняя акция до 7 января</b><div class="weak">Квартальная премия и награды за приглашения удвоены.</div></div>';
   h += '<div class="card"><div class="t"><span class="mood">' + mood(S) + '</span><span class="weak">' + S.proj.n + ', ' + S.proj.kb + ': ' + Math.floor(S.proj.p) + '%</span></div>' + factory(S) + '<div class="bar"><i style="width:' + S.proj.p + '%"></i></div></div>';
   if (S.ev) {
     const d = EVDEF[S.ev.id];
@@ -482,6 +493,7 @@ let greet = false;
 if (!me.name && tgName()) { me.name = tgName().slice(0, 33); me.since = me.since || Date.now(); save(); render(); greet = true; }
 if (loadFailed) modal('<h3>Сохранение не загрузилось</h3><p>Похоже, плохая связь. Ваш прогресс не тронут: закройте игру и откройте снова. Всё, что сделано сейчас, не сохранится.</p><button class="ac" onclick="location.reload()"><b>Повторить</b></button>');
 else if (!me.name) askName();
+giftNY();
 loadTop();
 if (pending) { const p = pending; if (me.name) modal(p); else window.afterName = p; }
 else if (greet) modal('<h3>Добро пожаловать, ' + esc(me.name) + '!</h3><p>Имя конструктора взято из Telegram. Изменить его можно в любой момент: нажмите на имя в шапке, затем «Изменить имя».</p><button class="ac" onclick="closeModal()"><b>Принять должность</b></button><button class="nw" onclick="askName()">Изменить сейчас</button>');
