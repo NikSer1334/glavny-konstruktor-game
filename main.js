@@ -484,8 +484,8 @@ const prefRows = () => NT.map(([k, name, , opts]) => '<label style="display:flex
 + [[-1, 'не присылать'], ...opts].map(([v, t]) => '<option value="' + v + '"' + (pref(k) === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>').join('');
 
 function forecast(add) {
-    const F = JSON.parse(JSON.stringify(S)), every = pref('digest') > 0 ? pref('digest') * 6 : 0;
-    let ev = F.ev && F.ev.id, built = F.built, gone = 0;
+    const F = JSON.parse(JSON.stringify(S)), every = pref('digest') > 0 ? pref('digest') * 36e5 : 0;
+    let ev = F.ev && F.ev.id, built = F.built, last = every && Math.floor(Date.now() / every);
     F.log = [];
     for (let i = 1; i <= 216 && !F.dead; i++) {
         const t = F.tickAt + TICK_MS;
@@ -494,8 +494,9 @@ function forecast(add) {
         if (F.ev && F.ev.id !== ev && pref(type) >= 0) add(t + pref(type) * 6e4, (type === 'check' ? '🔍 Пришла проверка.' : '📞 Вызывают: ' + EVDEF[F.ev.id].t + '.') + ' На решение ' + evTime(F.ev.id) + '.');
         ev = F.ev && F.ev.id;
         if (F.dead && pref('death') >= 0) add(t + pref('death') * 6e4, '💀 Предприятие закрылось. Загляните за отчётом.');
-        if (every && ++gone >= every && !isNight(t, nightStart(S, S.tickAt))) {
-            gone = 0;
+        // сроки привязаны к часам, а не к последнему заходу: иначе каждый заход откладывал сводку заново
+        if (every && Math.floor(t / every) > last && !isNight(t, nightStart(S, S.tickAt))) {
+            last = Math.floor(t / every);
             add(t, '📋 Сводка за ' + pref('digest') + ' ч\nДеньги ' + Math.round(F.money) + ', люди ' + Math.round(F.people) + ', узлы ' + Math.round(F.parts) + ', инстанции ' + Math.round(F.favor)
             + '\nСдано самолётов: ' + (F.built - built) + (F.log.length ? '\n\n' + F.log.slice(0, 6).reverse().join('\n') : ''));
             built = F.built; F.log = [];
