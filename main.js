@@ -645,6 +645,8 @@ if (loadFailed) modal('<h3>Сохранение не загрузилось</h3>
 else if (!me.name) askName();
 giftNY();
 giftJoin();
+// уведомления включены с самого начала: Telegram лишь один раз спросит разрешение писать. Кто выключал сам, того не трогаем
+if (!loadFailed && me.notify == null && getInitData()) askWrite(ok => { me.notify = !!ok; save(); render(); });
 loadTop();
 if (pending) { const p = pending; if (me.name) modal(p); else window.afterName = p; }
 else if (greet) modal('<h3>Добро пожаловать, ' + esc(me.name) + '!</h3><p>Имя конструктора взято из Telegram. Изменить его можно в любой момент: нажмите на имя в шапке, затем «Изменить имя».</p><button class="ac" onclick="closeModal()"><b>Принять должность</b></button><button class="nw" onclick="askName()">Изменить сейчас</button>');
