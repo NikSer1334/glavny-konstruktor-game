@@ -37,7 +37,12 @@ const POOLS = [
   [{ n: 'Superjet 100', kb: 'КБ «Сухой»', price: 65, T: 400 }, { n: 'Ту-204СМ', kb: 'КБ «Туполев»', price: 55, T: 360 }, { n: 'Ил-96-400', kb: 'КБ «Ил»', price: 70, T: 420 }, { n: 'Ту-214', kb: 'КБ «Туполев»', price: 60, T: 380 }],
   [{ n: 'МС-21', kb: 'КБ «Яковлев»', price: 80, T: 460 }, { n: 'SJ-100', kb: 'КБ «Яковлев»', price: 65, T: 380 }, { n: 'Ил-114-300', kb: 'КБ «Ил»', price: 55, T: 340 }, { n: 'Ту-214', kb: 'КБ «Туполев»', price: 65, T: 380 }]
 ];
-const pickProject = S => { const y = 1991 + Math.floor(month(S) / 12), pool = POOLS[y < 2006 ? 0 : y < 2014 ? 1 : 2]; return { ...pool[rnd(S, 4)], p: 0 }; };
+const pickProject = S => {
+  const y = 1991 + Math.floor(month(S) / 12);
+  let list = [...POOLS[y < 2006 ? 0 : y < 2014 ? 1 : 2], ...(S.own || [])];
+  if (S.dev && S.dev.stage === 3) { const ok = list.filter(t => S.cert && S.cert[t.n]); if (ok.length) list = ok; } // пока испытываем свой тип, серия идёт из готовых
+  return { ...list[rnd(S, list.length)], p: 0 };
+};
 
 // ---------- Температура, стартовый запас, план выживания ----------
 export const APP_GATE = 25, BUF_TICKS = 12;
@@ -73,18 +78,66 @@ export const SPIN_TICKS = 24, SPIN_MAX = 20;
 // ---------- Программа испытаний: сертификация типа за PROG_H часов ----------
 // Новогодняя акция: с 31 декабря 2026 по 7 января 2027 включительно, по Москве
 export const promo = ms => ms >= Date.UTC(2026, 11, 30, 21) && ms < Date.UTC(2027, 0, 7, 21);
-export const PROG_H = 150, REFUND_H = 100, DEBT = 250, BUILD_TICKS = 12, FLIGHT_H = [2, 5, 8];
-export const certified = S => !!(S.cert && S.cert[S.proj.n]);
+export const PROG_H = 150, REFUND_H = 100, DEBT = 250, BUILD_TICKS = 9, FLIGHT_H = [2, 5, 8];
+export const testName = S => S.dev && S.dev.stage === 3 && S.cert && S.cert[S.proj.n] ? S.dev.name : S.proj.n;
+export const certified = S => !!(S.cert && S.cert[testName(S)]);
 function prog(S) {
-  if (!S.prog || S.prog.n !== S.proj.n) {
-    if (S.prog) { S.tb = { no: 1, none: true, flights: 0, hull: 100, h: 0, log: [] }; S.park = []; S.bh = {}; S.nextNo = 1; }
-    S.prog = { n: S.proj.n, h: S.prog ? 0 : Math.floor(S.proj.p * PROG_H / 100) };
+  const n = testName(S);
+  if (!S.prog || S.prog.n !== n) {
+    const own = S.dev && S.dev.stage === 3 && n === S.dev.name;
+    if (S.prog) { // новый объект испытаний: прежние борты сданы. У своего типа №1 — это опытный борт
+      S.tb = own ? { no: 1, flights: 0, hull: 100, h: 0, log: [] } : { no: 1, none: true, flights: 0, hull: 100, h: 0, log: [] };
+      S.park = []; S.bh = {}; S.nextNo = own ? 2 : 1;
+    }
+    S.prog = { n, h: S.prog ? 0 : Math.floor(S.proj.p * PROG_H / 100) };
   }
   return S.prog;
 }
+// ---------- Разработка своего типа ----------
+export const DEV = [
+  { t: 'Эскизный проект', ticks: 18, money: 15, ap: 1, parts: 0, bad: 'заказчик передумал, переделываем' },
+  { t: 'Макет и комиссия', ticks: 36, money: 30, ap: 1, parts: 0, bad: 'замечания комиссии, ещё −10 млрд' },
+  { t: 'Опытный борт', ticks: 72, money: 60, ap: 0, parts: 30, bad: 'поставщик сорвал срок' }
+];
+export const devOpen = S => Object.keys(S.cert || {}).length > 0;
+export function startStage(S, name) {
+  if (S.off || S.dead || !devOpen(S)) return false;
+  if (!S.dev) {
+    const n = String(name || '').replace(/[<>&"'`\\]/g, '').trim().slice(0, 24);
+    if (!n || (S.cert || {})[n] || POOLS.flat().some(t => t.n === n)) return false;
+    S.dev = { name: n, stage: 0 };
+  }
+  const d = S.dev, s = DEV[d.stage];
+  if (!s || d.ready || S.ap < s.ap || S.parts < s.parts || S.money - s.money < -DEBT) return false;
+  S.ap -= s.ap; S.money -= s.money; S.parts -= s.parts; d.ready = wall(S) + s.ticks; d.hit = false;
+  say(S, 'Разработка «' + d.name + '»: ' + s.t.toLowerCase() + ', −' + s.money + ' млрд.');
+  return true;
+}
+export function closeDev(S) { if (!S.dev || S.dev.stage >= 3) return; say(S, 'Разработка «' + S.dev.name + '» закрыта. Деньги не вернуть.'); S.dev = null; }
+function devTick(S) {
+  const d = S.dev; if (!d || !d.ready || wall(S) < d.ready) return;
+  const s = DEV[d.stage];
+  if (!d.hit && rnd(S, 10) < 3) { // одна неприятность на этап
+    d.hit = true; say(S, '«' + d.name + '»: ' + s.bad + '.');
+    if (d.stage === 1) S.money -= 10; else { d.ready = wall(S) + Math.round(s.ticks / 2); return; }
+  }
+  d.stage++; d.ready = null;
+  say(S, '«' + d.name + '»: этап «' + s.t + '» готов.' + (d.stage === 3 ? ' Опытный борт ждёт испытаний.' : ''));
+}
+// ---------- Ремонт испытательного борта: каждый раз максимум ресурса падает на 10% ----------
+export const canRepair = S => { const b = S.tb; return !b.none && wall(S) >= (b.ready || 0) && b.hull < (b.max || 100) - 10; };
+export const repairCost = S => Math.max(1, Math.round((S.tb.cost || buildCost(S)) * ((S.tb.max || 100) - S.tb.hull) / 100));
+export function repairBoard(S) {
+  slot(S); const cost = repairCost(S), b = S.tb;
+  if (S.off || S.dead || certified(S) || !canRepair(S) || S.money - cost < -DEBT) return false;
+  const t = Math.ceil(6 * ((b.max || 100) - b.hull) / 100);
+  S.money -= cost; b.max = (b.max || 100) - 10; b.hull = b.max; b.ready = wall(S) + t; b.fix = true;
+  say(S, 'Борт №' + b.no + ' в ремонте, −' + cost + ' млрд. Ресурс будет ' + b.hull + '%.');
+  return true;
+}
 export function slot(S) {
   if (!S.tb) { S.tb = { no: 1, none: true, flights: 0, hull: 100, h: 0, log: [] }; S.spins = 1; S.spinT = wall(S); }
-  prog(S); if (S.tb.h == null) S.tb.h = 0;
+  devTick(S); prog(S); if (S.tb.h == null) S.tb.h = 0;
   if (!S.park) { // переход на несколько бортов
     S.park = []; S.bh = {}; S.nextNo = S.tb.none ? S.tb.no : S.tb.no + 1;
     if (!S.tb.none) S.bh[S.tb.no] = S.tb.h;
@@ -121,7 +174,12 @@ export function pickBoard(S, no) {
 }
 function logHours(S, h) {
   const b = S.tb, g = prog(S); b.h += h; S.bh[b.no] = b.h; g.h = Math.min(PROG_H, g.h + h);
-  if (g.h >= PROG_H) { (S.cert = S.cert || {})[S.proj.n] = true; S.proj.p = 99.99; gain(S, 20); say(S, 'Самолёт «' + S.proj.n + '» сертифицирован: ' + PROG_H + ' ч отлётаны.'); }
+  if (g.h >= PROG_H) {
+    const n = testName(S); (S.cert = S.cert || {})[n] = true; gain(S, 20);
+    say(S, 'Самолёт «' + n + '» сертифицирован: ' + PROG_H + ' ч отлётаны.');
+    if (S.dev && n === S.dev.name) { (S.own = S.own || []).push({ n, kb: 'Ваше КБ', price: 90, T: 420 }); S.dev = null; say(S, '«' + n + '» идёт в серию. Это ваш самолёт.'); }
+    else S.proj.p = 99.99;
+  }
 }
 function writeOff(S) {
   const b = S.tb; say(S, 'Испытательный борт №' + b.no + ' списан.');
@@ -202,7 +260,7 @@ const KIND = { n: 'нормально', g: 'повезло', b: 'плохо', a:
 const say = (S, t) => { S.log.unshift(fmt(month(S)) + ': ' + t); S.log = S.log.slice(0, 300); if (S._lines) S._lines.push(t); };
 export const odds = S => { const t = ep(month(S)).t, b = Math.min(.45, .18 * t), a = Math.min(.15, .05 * t), g = clamp(.22 / t, .1, .35); return { g, b, a, n: 1 - g - b - a }; };
 const fate = S => { const o = odds(S), r = nxt(S); return r < o.a ? 'a' : r < o.a + o.b ? 'b' : r < o.a + o.b + o.g ? 'g' : 'n'; };
-const clampAll = S => { S.people = clamp(S.people, 0, 100); S.parts = clamp(S.parts, 0, 100); S.favor = clamp(S.favor, 0, 100); S.app = clamp(S.app, 0, 100); S.imp = clamp(S.imp, 0, 100); S.proj.p = certified(S) ? clamp(S.proj.p, 0, 99.99) : Math.min(99.99, prog(S).h * 100 / PROG_H); S.ap = clamp(S.ap, 0, AP_MAX); };
+const clampAll = S => { S.people = clamp(S.people, 0, 100); S.parts = clamp(S.parts, 0, 100); S.favor = clamp(S.favor, 0, 100); S.app = clamp(S.app, 0, 100); S.imp = clamp(S.imp, 0, 100); S.proj.p = S.cert && S.cert[S.proj.n] ? clamp(S.proj.p, 0, 99.99) : testName(S) === S.proj.n ? Math.min(99.99, prog(S).h * 100 / PROG_H) : 0; S.ap = clamp(S.ap, 0, AP_MAX); };
 export const Q = S => S.money > 0 ? Math.max(.25, Math.min(S.people, S.parts) / 100) * (S.jail ? .7 : 1) : .12;
 
 // ---------- Эволюция техники ----------
@@ -351,7 +409,7 @@ function flight(S) {
     S.proj.p -= 8 / soft; S.money -= 12 / soft; S.parts -= 6 / soft; gain(S, 5);
     say(S, '[' + T + '] КРАСНЫЙ ОТКАЗ: ' + red + '.' + (soft > 1 ? ' Лётчики ещё не облетали, а приказ уже есть: так бывает в январе.' : '')); return;
   }
-  const sev = f.reduce((a, x) => a + x[1], 0) + (ep(month(S)).t > 1.2 ? 1 : 0), n = S.proj.n + ': ';
+  const sev = f.reduce((a, x) => a + x[1], 0) + (ep(month(S)).t > 1.2 ? 1 : 0), n = testName(S) + ': ';
   if (sev <= 4) { S.proj.p += 6; say(S, '[повезло] ' + n + 'испытания прошли чисто. +5 ч.'); return; }
   else if (sev <= 6) { S.proj.p += 2; S.money -= 3; say(S, '[нормально] ' + n + 'замечания комиссии. +5 ч, −3 млрд.'); }
   else { S.proj.p -= 4; S.money -= 10; say(S, '[плохо] ' + n + 'тяжёлый отказ. +2 ч, −10 млрд.'); if (rnd(S, 4) === 0) { S.lost = (S.lost || 0) + 1; gain(S, 1); S.proj.p -= 12; S.money -= 25; say(S, '[абсурд] Посадка в поле. Опытный образец потерян: −25 млрд.'); } }
@@ -469,8 +527,8 @@ function tick(S, away) {
   if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX;
   // производство: упирается в самое слабое звено
   const m = mods(S);
-  S.proj.p += 100 / S.proj.T * Q(S) * m.speed;
-  if (S.proj.p >= 100 && certified(S)) {
+  S.proj.p += 125 / S.proj.T * Q(S) * m.speed; // сборка на четверть быстрее
+  if (S.proj.p >= 100 && S.cert && S.cert[S.proj.n]) {
     const c = S.contracts.find(x => x.taken && x.kind === 'sell' && x.left > 0), inc = c ? c.per : Math.round(S.proj.price * e.inc * m.price);
     S.money += inc; S.built++; gain(S, 15); S.app += 3; S.favor += 4; say(S, 'Сдан самолёт «' + S.proj.n + '»' + (c ? ' по контракту «' + c.cust + '»' : '') + '. +' + inc + ' млрд, инстанции +4.');
     if (c && --c.left <= 0) { gain(S, 20); S.favor += 6; S.contracts = S.contracts.filter(x => x !== c); say(S, 'Контракт «' + c.cust + '» выполнен: поставлено ' + c.n + '. Инстанции +6.'); }

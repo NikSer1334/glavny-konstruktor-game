@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, evTime, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, promo, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, evTime, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, promo, DEV, devOpen, startStage, closeDev, canRepair, repairCost, repairBoard, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
 import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
 import { loadFailed } from './platform.js';
@@ -41,7 +41,7 @@ function saveName() {
     if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
-Object.assign(window, { setTheme, doPick, doBuild, setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { doRepair, setDevName, doStage, doCloseDev, setTheme, doPick, doBuild, setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -197,20 +197,41 @@ function slotSection() {
 }
 
 function boardCard(b) {
-    const head = '<div class="card"><div class="t"><b>' + S.proj.n + '</b><span class="weak">' + (certified(S) ? 'сертифицирован' : S.prog.h + ' из ' + PROG_H + ' ч') + '</span></div>';
+    const head = '<div class="card"><div class="t"><b>' + S.prog.n + '</b><span class="weak">' + (certified(S) ? 'сертифицирован' : S.prog.h + ' из ' + PROG_H + ' ч') + '</span></div>';
     if (certified(S)) return head + '<div class="weak">Испытания пройдены, завод строит серию.</div></div>';
     const list = boards(S), max = boardLimit(S), no = S.nextNo;
     let h = head + '<div class="bar"><i style="width:' + S.prog.h * 100 / PROG_H + '%"></i></div><div class="weak">Бортов: ' + list.length + ' из ' + max
     + (max < BOARD_MAX ? '. Ещё одно место после ' + max * BOARD_STEP + ' ч программы.' : '.') + '</div></div>';
     h += list.map(x => '<div class="card row"><span><b>№' + x.no + (x.no === b.no ? ' (выбран)' : '') + '</b><br><small class="weak">'
-    + (wall(S) < (x.ready || 0) ? 'строится, ещё ' + (x.ready - wall(S)) * 10 + ' мин' : 'налёт ' + x.h + ' ч, ресурс ' + x.hull + '%') + (x.paid ? ', возмещён' : '') + '</small></span>'
+    + (wall(S) < (x.ready || 0) ? (x.fix ? 'в ремонте, ещё ' : 'строится, ещё ') + (x.ready - wall(S)) * 10 + ' мин' : 'налёт ' + x.h + ' ч, ресурс ' + x.hull + '%') + (x.paid ? ', возмещён' : '') + '</small></span>'
     + (x.no === b.no ? '' : '<button class="nw" onclick="doPick(' + x.no + ')">Выбрать</button>') + '</div>').join('');
     if (list.length < max) h += '<button class="ac" onclick="doBuild()"' + (S.dead || S.off || S.money - buildCost(S) < -250 ? ' disabled' : '') + '><b>Строить борт №' + no + ': −' + buildCost(S) + ' млрд</b><span>'
     + (freeBoard(S, no) ? 'Бесплатный: деньги вернутся после постройки.' : 'Вернут, когда №' + (no - 1) + ' налетает ' + REFUND_H + ' ч.') + '</span></button>';
-    if (boardReady(S)) h += '<button class="ac alt fl" onclick="openBoard()"><b>Открыть борт №' + b.no + ': полёты и сведения</b><span>Никто не гарантирует, что самолёт не сядет в поле.</span></button>';
+    if (canRepair(S)) h += '<button class="ac" onclick="doRepair()"' + (S.dead || S.off || S.money - repairCost(S) < -250 ? ' disabled' : '') + '><b>Ремонт борта №' + b.no + ': −' + repairCost(S) + ' млрд</b><span>Ресурс станет ' + ((b.max || 100) - 10) + '%. Борт постоит до часа.</span></button>';
+  if (boardReady(S)) h += '<button class="ac alt fl" onclick="openBoard()"><b>Открыть борт №' + b.no + ': полёты и сведения</b><span>Никто не гарантирует, что самолёт не сядет в поле.</span></button>';
     return h;
 }
 
+function doRepair() { advance(S, Date.now()); if (repairBoard(S)) { touch(S, Date.now()); save(); } render(); }
+let devName = '', devAsk = false;
+function setDevName(v) { devName = v; }
+function doStage() { advance(S, Date.now()); if (startStage(S, devName)) { devName = ''; touch(S, Date.now()); save(); } render(); }
+function doCloseDev() { if (!devAsk) { devAsk = true; } else { devAsk = false; closeDev(S); save(); } render(); }
+function devCard() {
+  let h = '<h2>Свой самолёт</h2><div class="card">';
+  const own = (S.own || []).map(t => t.n).join(', ');
+  if (own) h += '<div class="weak">В серии ваши: ' + own + '</div>';
+  if (!devOpen(S)) return h + '<div class="weak">Сначала сертифицируйте любой тип.</div></div>';
+  const d = S.dev, s = DEV[d ? d.stage : 0];
+  if (d) h += '<b>' + d.name + '</b>';
+  if (d && d.stage === 3) return h + '<div class="weak">' + (S.prog.n === d.name ? 'Идут испытания, смотрите «Слот».' : 'Опытный борт ждёт, пока освободится испытательная база.') + '</div></div>';
+  if (d && d.ready) return h + '<div class="weak">' + s.t + ': осталось около ' + Math.max(1, d.ready - wall(S)) * 10 + ' мин.</div></div>';
+  if (!d) h += '<input placeholder="Название самолёта" maxlength="24" value="' + devName.replace(/"/g, '') + '" oninput="setDevName(this.value)" style="width:100%;font:inherit;padding:8px;background:var(--card);color:var(--ink);border:2px solid var(--ink)">';
+  h += '<div class="weak">Следующий этап: ' + s.t + ', ' + s.ticks / 6 + ' ч.</div></div>';
+  h += '<button class="ac" onclick="doStage()"' + (S.dead || S.off || S.ap < s.ap || S.parts < s.parts || S.money - s.money < -250 ? ' disabled' : '') + '><b>' + s.t + ': −' + s.money + ' млрд</b><span>' + (s.ap ? '1 внимание.' : 'Нужно узлов: ' + s.parts + '.') + ' Деньги не возвращаются.</span></button>';
+  if (d) h += '<button class="nw" onclick="doCloseDev()">' + (devAsk ? 'Точно закрыть? Всё пропадёт' : 'Закрыть проект') + '</button>';
+  return h;
+}
 function doPick(no) { advance(S, Date.now()); pickBoard(S, no); touch(S, Date.now()); save(); render(); }
 function doBuild() { advance(S, Date.now()); if (buildBoard(S)) { touch(S, Date.now()); save(); } render(); }
 function doFlight(i) {
@@ -433,7 +454,8 @@ function schedule() {
     }
     const kind = S.ev && (S.ev.id === 'check' ? 'check' : 'call');
     if (kind && on(kind)) add(now + 6e5 + 6e4, '❗ Ждёт решения: ' + EVDEF[S.ev.id].t + '.');
-    forecast(add);
+    if (S.dev && S.dev.ready) add(after(Math.max(1, S.dev.ready - wall(S))), '🛠 Этап разработки «' + S.dev.name + '» готов.');
+  forecast(add);
     return list.sort((a, b) => a.at - b.at).slice(0, 30);
 }
 
@@ -581,7 +603,7 @@ function render() {
     h += '<div class="ap"><b>Внимание</b>' + Array.from({ length: AP_MAX }, (_, i) => '<span class="d' + (i < Math.floor(S.ap) ? ' on' : '') + '"></span>').join('') + '<span class="weak">' + Math.floor(S.ap) + ' из ' + AP_MAX + '</span></div><div class="weak">Единицы внимания: ваши силы директора. По 1 стоят действие, контракт, полёт и новая техника. Выдаются каждые 4 часа, следующая выдача через <span id="apt">…</span>.</div>';
     h += '<div class="acts">' + ACT_ORDER.filter(k => k !== 'test').map(k => { const a = ACT[k], cost = Math.round(a.c * e.cost); return '<button class="ac" onclick="doAct(\'' + k + '\')"' + (locked || (k === 'gig' && S.jail) ? ' disabled' : '') + '><b>' + a.t + '</b><span>' + (cost ? '−' + cost + ' млрд. ' : '') + a.d + '</span></button>'; }).join('') + '</div>';
     h += '<div class="weak" style="margin-top:6px">Шансы любого действия: повезло ' + pr(o.g) + '%, плохо ' + pr(o.b) + '%, абсурд ' + pr(o.a) + '%. Температура рандома ' + e.t.toFixed(1) + '.</div>';
-    if (tab !== 'home') h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b></div>' : '') + (tab === 'info' ? paperSection() : tab === 'slot' ? slotSection() : tab === 'tech' ? techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? meSection() : '');
+    if (tab !== 'home') h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b></div>' : '') + (tab === 'info' ? paperSection() : tab === 'slot' ? slotSection() : tab === 'tech' ? devCard() + techSection() : tab === 'deals' ? contractsSection() : tab === 'me' ? meSection() : '');
     h += '<details><summary>Как это работает</summary><p>Предприятие живёт само: один игровой месяц равен реальному часу. Деньги, люди, узлы и доверие инстанций убывают всё время, а со временем убывают быстрее. Внимание (до 5 единиц) выдаётся каждые 4 часа. Каждое действие чинит одно и ломает другое. Когда вас нет, решения принимаются без вас и обычно хуже. Раздел «Эволюция техники» даёт постоянные плюсы, но требует содержания, а в новых поколениях прячется зависимость от импорта, которая ударит при ограничениях. Если не развиваться, техника отстанет от эпохи. «Контракты» заменяют внимание обязательствами: они работают без вас, но штрафуют за срыв. Побеждать нечем: вопрос в том, как долго продержитесь.</p></details>';
     if (S.report && !S.dead) {
         const r = S.report, d = r.d, f = v => (v >= 0 ? '+' : '') + Math.round(v);
