@@ -221,7 +221,8 @@ function devCard() {
   let h = '<h2>Свой самолёт</h2><div class="card">';
   const own = (S.own || []).map(t => t.n).join(', ');
   if (own) h += '<div class="weak">В серии ваши: ' + own + '</div>';
-  if (!devOpen(S)) return h + '<div class="weak">Сначала сертифицируйте любой тип.</div></div>';
+  if (!devOpen(S)) return h + '<div class="weak">Сначала сертифицируйте любой тип: отлетайте ' + PROG_H + ' ч на испытательном борту. У «' + S.proj.n + '» сейчас ' + ((S.prog && S.prog.h) || 0) + ' ч.</div></div>'
+    + '<button class="ac" onclick="go(\'slot\')"><b>К испытаниям</b><span>Постройте борт и летайте: вылетами или рандомом.</span></button>';
   const d = S.dev, s = DEV[d ? d.stage : 0];
   if (d) h += '<b>' + d.name + '</b>';
   if (d && d.stage === 3) return h + '<div class="weak">' + (S.prog.n === d.name ? 'Идут испытания, смотрите «Слот».' : 'Опытный борт ждёт, пока освободится испытательная база.') + '</div></div>';

@@ -1,5 +1,5 @@
 // Панель администратора. Права проверяет сервер, здесь только интерфейс.
-import { SERVER } from './news.js';
+import { SERVER, NEWS } from './news.js';
 import { getInitData } from './platform.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -147,6 +147,7 @@ export function openAdmin() {
         <h2>Рассылка всем</h2>
         <textarea id="adm-text" rows="4" maxlength="1000" placeholder="Текст сообщения (до 1000 символов)..." style="width:100%;font:inherit;padding:8px;background:var(--card);color:var(--ink);border:2px solid var(--ink);border-radius:8px"></textarea>
         <div style="margin-top:8px">
+          <button class="nw" data-a="paper">📰 Вставить свежий выпуск газеты</button>
           <button class="ac" data-a="cast"><b>Отправить</b></button>
           <button class="nw" data-a="stop">Остановить рассылку</button>
         </div>
@@ -190,6 +191,12 @@ export function openAdmin() {
       return;
     }
     
+    if (a === 'paper') { // в боте HTML не нужен: переносы оставляем, теги убираем
+      const n = NEWS[0];
+      box.querySelector('#adm-text').value = ('📰 Заводской гудок, ' + n.date + '\n\n' + n.title + '\n\n' + n.text.replace(/<br\s*\/?>|<\/li>|<\/p>/g, '\n').replace(/<[^>]+>/g, '')).slice(0, 1000);
+      return;
+    }
+
     if (a === 'cast') {
       const t = box.querySelector('#adm-text');
       if (!t.value.trim()) return;
