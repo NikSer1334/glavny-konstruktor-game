@@ -1,4 +1,4 @@
-import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, evTime, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, promo, DEV, devOpen, startStage, closeDev, canRepair, repairCost, repairBoard, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
+import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, evTime, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, promo, contractState, DEV, devOpen, startStage, closeDev, canRepair, repairCost, repairBoard, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
 import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
 import { loadFailed } from './platform.js';
@@ -124,11 +124,22 @@ function contractText(c) {
     return body;
 }
 
+function progressLine(c) {
+  if (!c.taken || (c.kind !== 'sell' && c.kind !== 'mod')) return '';
+  const s = contractState(S, c), need = Math.ceil(s.need / 6), left = Math.ceil(c.dl / 6);
+  return '<div class="bar"><i style="width:' + Math.round(s.pct) + '%"></i></div><div class="weak">Готово ' + Math.round(s.pct) + '%. '
+    + (c.dl <= 0 ? '<b>Опоздание ' + Math.ceil(-c.dl / 6) + ' ч, штрафы растут.</b>' : 'Работы ещё около ' + need + ' ч, до срока ' + left + ' ч: ' + (s.need <= c.dl ? 'успеваете.' : '<b>не успеваете.</b>')) + '</div>';
+}
+function calCard() {
+  const y = 'Часть проверок приходит внезапно. Снизите аппетит, и график перепишут.';
+  if (!S.cal || !S.cal.length) return '';
+  return '<div class="card"><b>🗓 Календарь проверок</b>' + S.cal.map(t => '<div>Плановая через ~' + Math.max(1, Math.ceil((t - (S.w == null ? S.t : S.w)) / 6)) + ' ч</div>').join('') + '<div class="weak">' + y + '</div></div>';
+}
 function contractCard(c) {
     const need = contractNeed(S, c), full = activeContracts(S).filter(x => x.kind === c.kind).length >= LIMIT[c.kind];
     const title = c.kind === 'mod' ? 'Модернизация борта' : c.kind === 'sell' ? 'Поставка самолётов' : c.kind === 'aft' ? 'Сервис и запчасти' : 'Поставка узлов вам';
     const body = contractText(c);
-    return '<div class="card"><div class="t"><b>' + title + ': ' + c.cust + '</b>' + (c.taken ? '<span class="tag">в работе</span>' : '<span class="weak">ещё ' + Math.ceil(c.ttl / 6) + ' ч</span>') + '</div><div class="weak">' + body + '</div><button class="nw" onclick="openContract(\'' + c.id + '\')">Подробнее' + (c.taken ? ' и отказ' : '') + '</button>'
+    return '<div class="card"><div class="t"><b>' + title + ': ' + c.cust + '</b>' + (c.taken ? '<span class="tag">в работе</span>' : '<span class="weak">ещё ' + Math.ceil(c.ttl / 6) + ' ч</span>') + '</div><div class="weak">' + body + '</div>' + progressLine(c) + '<button class="nw" onclick="openContract(\'' + c.id + '\')">Подробнее' + (c.taken ? ' и отказ' : '') + '</button>'
     + (c.taken ? '' : '<button class="ac alt" style="margin-top:6px" onclick="doTake(\'' + c.id + '\')"' + (busy || S.dead || S.ap < 1 || full || need ? ' disabled' : '') + '><b>Принять</b><span>' + (need || (full ? 'Лимит по этому виду выбран.' : 'Стоит единицу внимания.')) + '</span></button>') + '</div>';
 }
 
@@ -161,7 +172,7 @@ function planCard() {
     return (buffered(S) ? '<div class="card buf"><b>Старый запас ещё держит</b><span class="weak">' + Math.floor(mins / 60) + ' ч ' + mins % 60 + ' мин: деньги не уйдут в минус, доверие не ниже 30</span></div>' : '')
     + '<div class="card plan"><div class="ring" style="--p:' + s.progress + '"><b>' + s.progress + '</b><small>прогресс</small></div><div>' + line('Выживаемость', s.sv) + line('Эффективность', s.eff) + '</div></div>'
     + '<div class="card t' + lvl + '"><div class="t"><b class="temp">' + '●'.repeat(lvl) + '○'.repeat(3 - lvl) + ' ' + tempName(T) + '</b><span class="weak">температура ' + T.toFixed(1) + '</span></div><div class="weak">' + app + '</div>'
-    + (month(S) >= 12 ? '<button class="nw" onclick="doPoor()"' + (S.ap < 1 || S.dead ? ' disabled' : '') + '>Показать бедность: аппетит −10, инстанции −6, 1 внимание</button>' : '') + '</div>';
+    + (month(S) >= 12 ? '<button class="ac warn" style="margin-top:8px;padding:12px;text-align:center;border:3px solid var(--ink)" onclick="doPoor()"' + (S.ap < 1 || S.dead ? ' disabled' : '') + '><b>🥫 ПОКАЗАТЬ БЕДНОСТЬ</b><span>Аппетит −10, инстанции −6, 1 внимание</span></button>' : '') + '</div>';
 }
 
 function doPoor() {
@@ -590,6 +601,7 @@ function render() {
     let h = (S.off ? '<div class="card night"><b>🌙 Заводские выходные</b><div>Завод стоит ' + nightText(nightStart(S, Date.now())) + ': ничего не тратится и не горит, действия закрыты.</div></div>' : '') + planCard();
     if (promo(Date.now())) h += '<div class="card"><b>🎄 Новогодняя акция до 7 января</b><div class="weak">Квартальная премия и награды за приглашения удвоены.</div></div>';
     if (Date.now() < APOLOGY_CUTOFF) h += '<div class="card"><b>🎁 Извинительный бонус до 23:00 МСК</b><div class="weak">Новым игрокам по реферальной ссылке — ещё +20 млрд и +10 узлов сверх обычных подъёмных.</div></div>';
+    h += calCard();
     h += '<div class="card"><div class="t"><span class="mood">' + mood(S) + '</span><span class="weak">' + S.proj.n + ', ' + S.proj.kb + ': ' + Math.floor(S.proj.p) + '%</span></div>' + factory(S) + '<div class="bar"><i style="width:' + S.proj.p + '%"></i></div></div>';
     if (S.ev) {
         const d = EVDEF[S.ev.id];

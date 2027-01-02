@@ -351,9 +351,9 @@ function contractsTick(S, e) {
     if (c.kind === 'mod') {
       c.work -= clamp(S.people / 100, .3, 1); c.dl--;
       if (c.work <= 0) { S.money += c.pay; S.favor += 5; gain(S, 20); gone.push(c); say(S, 'Борт «' + c.cust + '» модернизирован: +' + c.pay + ' млрд, инстанции +5.'); }
-      else if (c.dl <= 0) { S.money -= c.pen; S.favor -= 6; gone.push(c); say(S, 'Сорвана модернизация для «' + c.cust + '». Штраф −' + c.pen + ' млрд.'); }
+      else if (late(S, c)) gone.push(c);
     }
-    else if (c.kind === 'sell') { c.dl--; if (c.dl <= 0) { S.money -= c.pen; S.favor -= 6; gone.push(c); say(S, 'Срыв контракта «' + c.cust + '»: поставлено ' + (c.n - c.left) + ' из ' + c.n + '. Штраф −' + c.pen + ' млрд, инстанции −6.'); } }
+    else if (c.kind === 'sell') { c.dl--; if (late(S, c)) gone.push(c); }
     else if (S.t % CONTRACT_PERIOD === 0) {
       if (c.kind === 'aft') {
         if (S.parts >= c.q) { S.parts -= c.q; S.money += c.pay; }
@@ -372,7 +372,7 @@ function contractsTick(S, e) {
 }
 
 // ---------- Действия игрока (стоят единицу внимания) ----------
-export const ACT_ORDER = ['hire', 'parts', 'favor', 'gig', 'pray'];
+export const ACT_ORDER = ['hire', 'parts', 'favor', 'gig', 'pray', 'report'];
 export const ACT = {
   hire: { t: 'Нанять людей', c: 5, d: 'Люди +12 и обычный набор проблем.', fx: {
     n: S => { S.people += 12; return 'Набрали инженеров. Люди +12.'; },
@@ -395,11 +395,8 @@ export const ACT = {
     b: S => { S.money += 6; S.people -= 6; S.parts -= 8; return 'Недоплатили и ещё задержали. +6 млрд, люди −6, узлы −8.'; },
     a: S => { S.parts -= 12; return 'Заказчик исчез вместе с деталями. Узлы −12, денег нет.'; } } },
   test: { t: 'Лётные испытания', c: 3, d: 'Три барабана отказов.' },
-  pray: { t: 'Помолиться', c: 0, d: 'Последняя надежда.', fx: {
-    n: S => { S.ap += .5; return 'Полегчало: внимание +0,5.'; },
-    g: S => { S.ap += 1; return 'Помогло сильно: внимание +1.'; },
-    b: S => { S.money -= 12; return 'Построили часовню у взлётной полосы. −12 млрд.'; },
-    a: S => { S.money -= 10; S.favor += 10; return 'Часовню освятили при проверяющих. −10 млрд, инстанции +10.'; } } }
+  pray: { t: 'Помолиться', c: 0, d: 'Вернётся внимание, упадёт аппетит, или часовня: построить либо освятить.', fx: {} },
+  report: { t: 'Подготовить отчёт', c: 0, d: 'Аппетит меняется на −15…+15. Как прочтут.', fx: {} }
 };
 function flight(S) {
   const f = [0, 0, 0].map(() => FAILS[rnd(S, FAILS.length)]); S.reels = f.map(x => x[0]);
@@ -419,7 +416,16 @@ export function act(S, k) {
   const a = ACT[k]; if (!a || S.dead || S.ap < 1) return false;
   if (k === 'gig' && S.jail) { say(S, 'Из-под стражи халтуру не возьмёшь.'); return false; }
   S.ap -= 1; S.money -= Math.round(a.c * ep(month(S)).cost);
-  if (k === 'test') flight(S); else { const f = fate(S); say(S, '[' + KIND[f] + '] ' + a.fx[f](S)); }
+  if (k === 'test') flight(S);
+  else if (k === 'report') { const v = rnd(S, 31) - 15; S.app += v; say(S, 'Отчёт подан: аппетит ' + (v > 0 ? '+' : '') + v + '.'); }
+  else if (k === 'pray') { // ровно один из трёх исходов
+    const r = rnd(S, 4);
+    if (r === 0) { S.ap += 1; say(S, 'Помолились: внимание вернулось.'); }
+    else if (r === 1) { const v = 2 + rnd(S, 19); S.app = Math.max(0, S.app - v); say(S, 'Молитва услышана наверху: аппетит −' + v + '.'); }
+    else if (r === 2) { S.money -= 12; say(S, 'Построили часовню у взлётной полосы. −12 млрд.'); }
+    else { S.money -= 10; S.favor += 10; say(S, 'Часовню освятили при проверяющих. −10 млрд, инстанции +10.'); }
+  }
+  else { const f = fate(S); say(S, '[' + KIND[f] + '] ' + a.fx[f](S)); }
   if (k === 'test') S.app += 1;
   clampAll(S); if (buffered(S)) { S.money = Math.max(0, S.money); S.favor = Math.max(30, S.favor); } return true;
 }
@@ -510,9 +516,41 @@ export const isNight = (ms, start = 20) => (Math.floor(ms / 36e5) - start + 48) 
 // Новые часы действуют через сутки, чтобы нельзя было замораживать завод по желанию.
 export function setNight(S, start, now) { S.ns = nightStart(S, now); S.nsNext = start; S.nsAt = now + 864e5; }
 export const wall = S => S.w == null ? S.t : S.w;
+function shift(S, lo, hi, who) {
+  if (!S.cert || !S.cert[S.proj.n] || S.dead) return;
+  const v = (lo + rnd(S, hi - lo + 1)) / 10; S.proj.p = Math.min(99.99, S.proj.p + v); say(S, who + ': проект +' + v + '%.');
+}
+// Опоздание: четверть штрафа сразу и ещё по четверти каждые 6 часов, через сутки контракт сорван
+export const LATE_STEP = 36, LATE_MAX = 144;
+function late(S, c) {
+  if (c.dl > 0) return false;
+  const over = -c.dl, q = Math.max(1, Math.round(c.pen / 4));
+  if (over >= LATE_MAX) { S.money -= q * 2; S.favor -= 6; say(S, 'Контракт «' + c.cust + '» сорван после суток опоздания: ещё −' + q * 2 + ' млрд, инстанции −6.'); return true; }
+  if (over % LATE_STEP === 0) { S.money -= q; S.favor -= 1; say(S, '«' + c.cust + '»: опоздание ' + over / 6 + ' ч, штраф −' + q + ' млрд.'); }
+  return false;
+}
+// 4. ход выполнения: доля и сколько тиков ещё нужно
+export function contractState(S, c) {
+  if (c.kind === 'mod') { const w0 = Math.max(c.work0 || 0, c.work); c.work0 = w0; return { pct: 100 * (1 - c.work / w0), need: c.work / clamp(S.people / 100, .3, 1) }; }
+  const list = S.contracts.filter(x => x.taken && x.kind === 'sell'), before = list.slice(0, list.indexOf(c)).reduce((a, x) => a + x.left, 0);
+  const p = before ? 0 : S.proj.p, rate = 125 / S.proj.T * Q(S) * mods(S).speed;
+  return { pct: Math.min(100, ((c.n - c.left) * 100 + p) / c.n), need: Math.max(0, (before + c.left) * 100 - S.proj.p) / Math.max(rate, .001) };
+}
+// 5. календарь проверок: часть известна заранее, внезапные остаются
+const calDate = (S, from) => from + 72 + rnd(S, 217);
+function calendar(S) {
+  if (!S.cal) { S.cal = []; S.appSeen = S.app; }
+  while (S.cal.length < 3) S.cal.push(calDate(S, S.cal.length ? Math.max(...S.cal) : wall(S)));
+  if (S.app <= S.appSeen - 2) { // аппетит снизили: расписание перекраивают
+    S.cal = S.cal.filter(() => rnd(S, 3) > 0).map(t => Math.max(wall(S) + 12, t + rnd(S, 145) - 72));
+    S.appSeen = S.app; say(S, 'Инспекции переписали график проверок.');
+    calendar(S);
+  } else if (S.app > S.appSeen) S.appSeen = S.app;
+  S.cal.sort((a, b) => a - b);
+}
 function tick(S, away) {
   S.w = wall(S) + 1;
-  if (isNight(S.tickAt, nightStart(S, S.tickAt))) { if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX;
+  if (isNight(S.tickAt, nightStart(S, S.tickAt))) { if (S.w % AP_TICKS === 0) shift(S, 5, 10, 'Ночная смена'); if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX;
     if (S.ev) S.ev.ttl = evTicks(S.ev.id); // ночью вызов не сгорает: утром на него снова полный срок
     return; }
   const mo = month(S), h = hardOf(mo), k = 1, d = drift(S), e = ep(mo);
@@ -525,6 +563,7 @@ function tick(S, away) {
   }
   slot(S);
   if (S.w % AP_TICKS === 0) S.ap = S.jail ? Math.min(AP_MAX, S.ap + 3) : AP_MAX;
+  if (S.w % AP_TICKS === 0) shift(S, 5, 50, 'Доработки за 4 часа');
   // производство: упирается в самое слабое звено
   const m = mods(S);
   S.proj.p += 125 / S.proj.T * Q(S) * m.speed; // сборка на четверть быстрее
@@ -538,14 +577,16 @@ function tick(S, away) {
   contractsTick(S, e);
   if (m.obs > S.obs) say(S, 'Иномарки и новая техника обгоняют: отставание от эпохи ' + m.obs + '. Самолёты продаются хуже.');
   S.obs = m.obs;
-  S.money += d.money * k; S.people += d.people * k; S.parts += d.parts * k; S.favor += d.favor * k; S.app -= .03;
+  S.money += d.money * k; S.people += d.people * k; S.parts += d.parts * k; S.favor += d.favor * k; S.app -= .03; if (S.appSeen != null) S.appSeen -= .03;
   S.peak = Math.max(S.peak, S.money);
   if (S.jail) { S.people -= .03 * k; S.jail.left--; if (S.jail.left <= 0) { S.jail = null; say(S, 'Срок отбыт: вы вышли на свободу.'); } }
   // события приходят всегда. Если игрока нет, срок решения истекает, и предприятие решает за вас, обычно хуже
   const slow = Q(S) < .35, pc = Math.min(.6, (.0012 + S.app / 60000 + (slow ? .004 : 0)) * h);
   const rCheck = nxt(S), rEv = nxt(S), rPas = nxt(S);
   if (S.ev) { S.ev.ttl--; if (S.ev.ttl <= 0) expire(S); }
-  else if (!S.jail) { if (mo >= 12 && (S.force || (S.app >= APP_GATE && rCheck < pc * (2 - Math.min(1.5, T))))) { S.force = false; openEvent(S, 'check'); } else if (rEv < .07 * T) openEvent(S, EV_POOL[rnd(S, EV_POOL.length)]); }
+  else if (!S.jail && mo >= 12 && S.cal && S.cal[0] <= S.w) { S.cal.shift(); openEvent(S, 'check'); }
+  else if (!S.jail) { if (mo >= 12 && (S.force || (S.app >= APP_GATE && rCheck < pc / 2 * (2 - Math.min(1.5, T))))) { S.force = false; openEvent(S, 'check'); } else if (rEv < .07 * T) openEvent(S, EV_POOL[rnd(S, EV_POOL.length)]); }
+  calendar(S);
   if (rPas < .05 * T) { const ev = PASSIVE[epI(month(S))][rnd(S, 3)]; say(S, ev[0]); ev[1](S); }
   clampAll(S);
   if (mo < 12) S.app = app0;
