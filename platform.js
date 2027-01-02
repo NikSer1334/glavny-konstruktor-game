@@ -48,6 +48,8 @@ async function watch() {
   try { const s = await (await api('/load', { head: true })).json(); if (s.rev > rev && s.dev !== DEV_ID) outdated(); } catch (e) {}
 }
 export async function loadSave(key) {
+  // до любой перезаписи откладываем то, что лежит в памяти этого устройства
+  try { const own = localStorage.getItem(key); if (own && !localStorage.getItem(key + '_bak')) localStorage.setItem(key + '_bak', own); } catch (e) {}
   const local = await loadLocal(key);
   if (!SERVER || !getInitData()) return local;
   try {
@@ -119,4 +121,42 @@ export function tgName() {
 }
 export function askWrite(done) {
   try { tg.requestWriteAccess(ok => done(ok)); } catch (e) { done(true); }
+}
+
+// ---------- Восстановление: показываем все найденные копии, выбирает игрок ----------
+async function copies(key) {
+  const found = [], add = (name, json) => { try { const o = JSON.parse(json); if (o && o.S) found.push({ name, o }); } catch (e) {} };
+  try { add('Память этого устройства (до обновления)', localStorage.getItem(key + '_bak')); add('Память этого устройства', localStorage.getItem(key)); } catch (e) {}
+  if (tg && tg.CloudStorage) {
+    for (const sl of ['a', 'b']) {
+      try { const keys = Array.from({ length: 16 }, (_, i) => key + '_' + sl + i), v = await get(keys); add('Облако Telegram, комплект ' + sl, keys.map(k => v[k] || '').join('').trim()); } catch (e) {}
+    }
+    try { const keys = oldParts(key), v = await get(keys); add('Облако Telegram, старый формат', keys.map(k => v[k] || '').join('')); } catch (e) {}
+  }
+  try { const s = await (await api('/load', {})).json(); if (s.data) add('Сервер', s.data); } catch (e) {}
+  return found;
+}
+export async function openRecovery(key) {
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;z-index:40;overflow:auto;background:var(--paper);color:var(--ink);padding:calc(12px + env(safe-area-inset-top,0px)) 12px 40px';
+  box.innerHTML = '<p>Ищем копии…</p>';
+  document.body.appendChild(box);
+  const list = await copies(key);
+  box.innerHTML = '<button class="nw" data-i="x">← Назад</button><h2>Найденные копии</h2>' + (list.map(({ name, o }, i) =>
+    '<div class="card"><b>' + name + '</b><div class="weak">' + (o.S.seen ? new Date(o.S.seen).toLocaleString('ru-RU') : 'без даты') + '<br>Деньги ' + Math.round(o.S.money) + ', самолётов ' + o.S.built + ', люди ' + Math.round(o.S.people) + ', узлы ' + Math.round(o.S.parts) + '</div><button class="ac" data-i="' + i + '"><b>Вернуть эту</b></button></div>').join('') || '<p>Копий не нашлось.</p>');
+  let armed = null;
+  box.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.i === 'x') return box.remove();
+    if (armed !== b) { armed = b; b.innerHTML = '<b>Нажмите ещё раз: текущий прогресс заменится</b>'; return; }
+    const o = list[b.dataset.i].o;
+    o.S.seen = o.S.tickAt = Date.now(); // чтобы простой не списал ресурсы
+    const json = JSON.stringify(o);
+    loadFailed = true; // старое состояние больше не сохраняется поверх
+    box.innerHTML = '<p>Восстанавливаем… Не закрывайте игру.</p>';
+    try { localStorage.setItem(key, json); } catch (e) {}
+    if (tg && tg.CloudStorage) { queued = json; await flush(key); }
+    try { const s = await (await api('/load', { head: true })).json(); await api('/save', { dev: DEV_ID, base: s.rev, data: json }); } catch (e) {}
+    location.reload();
+  };
 }

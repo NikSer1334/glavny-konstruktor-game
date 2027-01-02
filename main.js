@@ -1,7 +1,7 @@
 import { newEnterprise, advance, touch, act, choose, udo, udoWait, jailBribe, ACT, ACT_ORDER, evTime, EVDEF, TICK_MS, AP_MAX, AP_TICKS, FAILS, VERSION, isNight, etaHours as eta_, wall, setNight, nightStart, cancelContract, cancelFine, promo, contractState, DEV, devOpen, startStage, closeDev, canRepair, repairCost, repairBoard, FLIGHTS, FLIGHT_H, PROG_H, REFUND_H, certified, boardReady, buildCost, buildBoard, freeBoard, boards, boardLimit, pickBoard, BOARD_STEP, BOARD_MAX, testFlight, fieldRisk, flightCost, slot, spin, SPIN_TICKS, SPIN_MAX, temp, tempName, score, poverty, buffered, BUF_TICKS, APP_GATE, odds, drift, etaHours, mood, month, ep, fmt, fmtM, Q, BRANCHES, mods, nextGen, genCost, startResearch, takeContract, activeContracts, contractNeed, LIMIT } from './engine.js';
 import { NEWS, RULES, BOT, SERVER } from './news.js';
 import { askWrite, tgName, getInitData, tgUser, startParam, share, initPlatform, buzz, loadSave, writeSave } from './platform.js';
-import { loadFailed } from './platform.js';
+import { loadFailed, openRecovery } from './platform.js';
 import { openAdmin } from './admin.js';
 
 const KEY = 'gk_tama_v1';
@@ -41,7 +41,7 @@ function saveName() {
     if (window.afterName) { modal(window.afterName); window.afterName = null; }
 }
 
-Object.assign(window, { doRepair, setDevName, doStage, doCloseDev, setTheme, doPick, doBuild, setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
+Object.assign(window, { recover: () => openRecovery(KEY), doRepair, setDevName, doStage, doCloseDev, setTheme, doPick, doBuild, setMe, showParam, logSort, logFilter, setPref, openAdmin, doTest, doNotify, invite, doNight, openContract, doCancel, openBoard, setPage, doFlight, doSpin, toggleP, doPoor, go, askName, saveName, closeModal });
 
 // ---------- Действия игрока ----------
 function doAct(k) {
@@ -587,7 +587,7 @@ function showParam(i) { tab = 'me'; mePage = 'params'; opened.add(i); render(); 
 
 function meSection() {
     const sw = (p, n) => '<button class="' + (mePage === p ? 'on' : '') + '" onclick="setMe(\'' + p + '\')">' + n + '</button>';
-    return '<div class="sw">' + sw('params', 'Параметры') + sw('settings', 'Настройки') + '</div>' + (mePage === 'params' ? paramSection() : themeCard() + profileSection());
+    return '<div class="sw">' + sw('params', 'Параметры') + sw('settings', 'Настройки') + '</div>' + (mePage === 'params' ? paramSection() : themeCard() + profileSection() + '<button class="nw" onclick="recover()">Восстановить прогресс из копии</button>');
 }
 
 function applyTheme() { if (me.theme) document.documentElement.dataset.theme = me.theme; }
