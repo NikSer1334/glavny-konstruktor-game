@@ -526,15 +526,34 @@ function newFeed() {
 }
 
 let syncTimer = 0;
+// снимок КБ для досье администратора и приём его исправлений
+function snapshot(items) {
+    return { money: Math.round(S.money), people: Math.round(S.people), parts: Math.round(S.parts), favor: Math.round(S.favor), app: Math.round(S.app), ap: Math.floor(S.ap), spins: S.spins,
+        proj: S.proj.n, p: Math.round(S.proj.p), ev: S.ev && S.ev.id, jail: !!S.jail, off: !!S.off,
+        queue: items.slice(0, 10).map(x => [x.at, x.text.slice(0, 120)]), log: S.log.slice(0, 30).map(l => String(l).slice(0, 160)) };
+}
+function applyFixes(list) {
+    if (!list || !list.length) return;
+    for (const c of list) {
+        if (c.op === 'set' && ['money', 'people', 'parts', 'favor', 'app', 'ap', 'spins'].includes(c.key) && Number.isFinite(c.value)) S[c.key] = c.value;
+        else if (c.op === 'clearEvent') S.ev = null;
+        else if (c.op === 'check') (S.cal = S.cal || []).unshift(0);
+        else if (c.op === 'free') S.jail = null;
+        S.log.unshift(c.op === 'msg' ? 'Администратор: ' + String(c.text).replace(/[<>&]/g, '') : 'Администратор исправил состояние КБ.');
+    }
+    save(); render();
+}
 function syncNotes(delay = 4000) {
-    if (!SERVER || !getInitData() || me.notify == null) return;
+    if (!SERVER || !getInitData() || loadFailed) return;
     clearTimeout(syncTimer);
     const post = () => {
         const feed = newFeed();
         // Пишем сохранение напрямую, без save(): иначе save() снова вызовет
         // syncNotes() и получится бесконечный цикл таймеров
         writeSave(KEY, JSON.stringify({ v: VERSION, S, rec, me }));
-        fetch(SERVER + '/notify', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), items: me.notify ? schedule() : [], feed }) }).catch(() => {});
+        const items = me.notify ? schedule() : [];
+        fetch(SERVER + '/notify', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), items, feed, snap: snapshot(items), take: document.visibilityState !== 'hidden' }) })
+            .then(r => r.json()).then(d => applyFixes(d.fixes)).catch(() => {});
     };
     if (delay) syncTimer = setTimeout(post, delay); else post();
 }
@@ -658,6 +677,7 @@ if (loadFailed) modal('<h3>Сохранение не загрузилось</h3>
 else if (!me.name) askName();
 giftNY();
 giftJoin();
+syncNotes(1500);
 // уведомления включены с самого начала: Telegram лишь один раз спросит разрешение писать. Кто выключал сам, того не трогаем
 if (!loadFailed && me.notify == null && getInitData()) askWrite(ok => { me.notify = !!ok; save(); render(); });
 loadTop();

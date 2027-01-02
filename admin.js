@@ -1,3 +1,4 @@
+import { openPlayer } from './dossier.js';
 // Панель администратора. Права проверяет сервер, здесь только интерфейс.
 import { SERVER, NEWS } from './news.js';
 import { getInitData } from './platform.js';
@@ -57,6 +58,7 @@ function draw({ stats: s, list, feed }) {
         ${esc(p.name)}
         <br><small class="weak">✈ ${p.built} · ${p.days.toFixed(1)} сут${p.hidden ? ' · скрыт' : ''}</small>
       </span>
+      <button class="nw" data-a="open" data-id="${p.id}">Досье</button>
       <button class="nw" data-a="${p.hidden ? 'show' : 'hide'}" data-id="${p.id}" onclick="event.stopPropagation()">
         ${p.hidden ? 'Вернуть' : 'Скрыть'}
       </button>
@@ -167,6 +169,8 @@ export function openAdmin() {
     // Закрытие
     if (a === 'close') { box.remove(); box = null; return; }
     
+    if (a === 'open') { openPlayer(b.dataset.id); return; }
+
     // Переключение вкладок
     if (tab) {
       currentTab = tab;
