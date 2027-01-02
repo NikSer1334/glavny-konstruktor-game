@@ -1,3 +1,4 @@
+import { SERVER } from './news.js';
 // Всё, что зависит от платформы (Telegram, браузер, потом APK), собрано здесь. Остальной код об этом не знает.
 let tg = null;
 export function initPlatform() {
@@ -19,7 +20,48 @@ const get = keys => new Promise((ok, no) => {
   tg.CloudStorage.getItems(keys, (e, v) => { clearTimeout(t); e || !v ? no(e) : ok(v); });
 });
 let slotNow = 'a'; // пишем по очереди в два комплекта ячеек: прошлый остаётся целым
+// ---------- Сервер: главная копия сохранения ----------
+const DEV_ID = Math.random().toString(36).slice(2);
+let rev = null, pending = null, timer = 0, sending = false; // rev = null: сервер не ответил, в него не пишем
+async function api(path, body, keep) {
+  const text = JSON.stringify({ initData: getInitData(), ...body });
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 12000);
+  try { return await fetch(SERVER + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text, signal: c.signal, keepalive: !!keep && new Blob([text]).size < 60000 }); }
+  finally { clearTimeout(t); }
+}
+function outdated() { loadFailed = true; location.reload(); } // прогресс новее на другом устройстве: перечитываем, а не затираем
+async function push(now) {
+  clearTimeout(timer);
+  if (sending || pending == null || rev == null || loadFailed) return;
+  const data = pending; pending = null; sending = true;
+  try {
+    const r = await api('/save', { dev: DEV_ID, base: rev, data }, now);
+    if (r.status === 409) return outdated();
+    if (!r.ok) throw new Error(r.status);
+    rev = (await r.json()).rev;
+  } catch (e) { if (pending == null) pending = data; }
+  finally { sending = false; if (pending != null) timer = setTimeout(push, 15000); }
+}
+async function watch() {
+  if (document.visibilityState === 'hidden') return push(true);
+  if (rev == null) return;
+  try { const s = await (await api('/load', { head: true })).json(); if (s.rev > rev && s.dev !== DEV_ID) outdated(); } catch (e) {}
+}
 export async function loadSave(key) {
+  const local = await loadLocal(key);
+  if (!SERVER || !getInitData()) return local;
+  try {
+    const r = await api('/load', {});
+    if (!r.ok) return local;
+    const s = await r.json();
+    rev = s.rev;
+    document.addEventListener('visibilitychange', watch);
+    if (s.data) { JSON.parse(s.data); loadFailed = false; return s.data; }
+    if (local) { pending = local; push(); } // первый раз: переносим то, что есть на этом устройстве
+  } catch (e) { rev = null; }
+  return local;
+}
+async function loadLocal(key) {
   const found = [], add = json => { try { const o = JSON.parse(json); if (o && o.S) found.push({ json, at: o.S.seen || 0 }); } catch (e) {} };
   let stored = false;
   try { add(localStorage.getItem(key)); } catch (e) {}
@@ -62,6 +104,7 @@ async function flush(key) {
 export function writeSave(key, json) {
   if (loadFailed) return;
   try { localStorage.setItem(key, json); } catch (e) {}
+  pending = json; if (!timer || !sending) { clearTimeout(timer); timer = setTimeout(push, 3000); }
   if (tg && tg.CloudStorage) { queued = json; flush(key); }
 }
 export const tgUser = () => (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || 0;

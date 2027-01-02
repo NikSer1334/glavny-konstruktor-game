@@ -16,7 +16,9 @@ export function openPlayer(id) {
     try {
       const r = await fetch(SERVER + '/admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData(), action: cmd ? 'fix' : 'player', id, cmd }) });
       if (!r.ok) throw new Error('Ошибка ' + r.status);
-      draw(await r.json());
+      const d = await r.json();
+      if (!d.events) throw new Error('В Cloudflare стоит старый worker.js. Обновите его и нажмите Deploy.');
+      draw(d);
     } catch (e) { box.innerHTML = head + '<p>' + esc(e.message) + '</p>'; }
   };
   const draw = ({ snap, events, wait }) => {
